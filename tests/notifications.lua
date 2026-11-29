@@ -148,9 +148,10 @@ fallback:destroy()
 local fades = {}
 TweenInfo = {new = function(duration) return {duration = duration} end}
 mock.services.TweenService = {Create = function(_, frame, info, target)
-    local animation = {info = info, target = target}
+    local animation = {info = info, target = target, Completed = mock.signal()}
     function animation:Play() frame.BackgroundTransparency = target.BackgroundTransparency end
     function animation:Cancel() self.cancelled = true end
+    function animation:Destroy() self.destroyed = true; self.Completed:Destroy() end
     fades[#fades + 1] = animation
     return animation
 end}
@@ -160,10 +161,11 @@ animated:show("A short entrance.")
 check(#fades == 1 and fades[1].info.duration == .16 and animated.frame.BackgroundTransparency == .04,
     "motion-capable runtimes fade the surface without moving the toast")
 tick(scheduled[#scheduled])
-check(#fades == 2 and fades[1].cancelled and animated.frame.Visible and pendingCount() == 1,
-    "exit animation is bounded and leaves only one final expiry")
-tick(scheduled[#scheduled])
-check(not animated.frame.Visible and pendingCount() == 0, "animated exit finishes and releases expiry")
+check(#fades == 2 and fades[1].cancelled and fades[1].destroyed and animated.frame.Visible and pendingCount() == 0,
+    "exit replaces entrance and relies on one motion completion rather than another expiry timer")
+fades[2].Completed:Fire(Enum.PlaybackState.Completed)
+check(not animated.frame.Visible and pendingCount() == 0 and mock.activeConnections == 0,
+    "animated exit finishes and releases the motion connection")
 mock.services.GuiService.ReducedMotionEnabled = true
 animated:show("Reduced motion.")
 check(#fades == 2 and animated.frame.Visible and animated.frame.BackgroundTransparency == .04,
@@ -171,4 +173,20 @@ check(#fades == 2 and animated.frame.Visible and animated.frame.BackgroundTransp
 tick(scheduled[#scheduled])
 check(not animated.frame.Visible and #fades == 2, "reduced-motion expiry hides immediately")
 animated:destroy()
+
+local axiumOnly = setmetatable({require = function(name)
+    assert(name:match("^axium/"), "Toast must not load application modules")
+    return require(name)
+end}, {__index = _G})
+local Toast = assert(loadfile("src/axium/Toast.lua", "t", axiumOnly))()
+local sharedMotion = require("axium/Motion").new(mock.services, {reduced = true})
+mock.services.GuiService.ReducedMotionEnabled = false
+local reusable = Toast.new(root, mock.services, {motion = sharedMotion, zIndex = 42})
+reusable:layout({x = 20, y = 10, w = 300, h = 90})
+check(reusable:show("Reusable notification.") and reusable.frame.Position.Y.Offset == 52
+    and reusable.frame.ZIndex == 42 and #fades == 2, "standalone Axium Toast uses parent-local placement and a shared reduced-motion policy")
+reusable:destroy()
+check(not sharedMotion.dead and mock.activeConnections == 0 and pendingCount() == 0,
+    "destroying a toast does not destroy or retain the host motion controller")
+sharedMotion:destroy()
 return checks

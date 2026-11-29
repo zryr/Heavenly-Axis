@@ -6,8 +6,8 @@ local Layout = require("UILayout")
 local Notifications = require("Notifications")
 local Onboarding = require("Onboarding")
 local ActionReference = require("ActionReference")
-local Design = require("Design")
-local Lucide = require("Lucide")
+local Axium = require("axium/Axium")
+local Design, Lucide = Axium.Theme, Axium.Icon
 local UI = {}
 UI.__index = UI
 
@@ -15,8 +15,7 @@ local C = Design.colors
 local Fonts, Text, Space, Radius, Touch = Design.font, Design.text, Design.space, Design.radius, Design.touch
 local orders = setmetatable({}, {__mode = "k"})
 local function make(class, props, parent)
-    local object = Instance.new(class)
-    for name, value in pairs(props or {}) do object[name] = value end
+    local object = Axium.make(class, props)
     if parent and object:IsA("GuiObject") then
         if parent:IsA("GuiObject") and object.ZIndex <= parent.ZIndex then object.ZIndex = parent.ZIndex + 1 end
         if orders[parent] and (not props or props.LayoutOrder == nil) then
@@ -84,84 +83,92 @@ function UI:connect(signal, fn, dynamic)
     return connection
 end
 
+local function orderedProperties(parent, properties)
+    if orders[parent] then
+        orders[parent] = orders[parent] + 1
+        properties.LayoutOrder = orders[parent]
+    end
+    return properties
+end
+
 function UI:button(parent, text, callback, width, x, color, dynamic)
-    local b = make("TextButton", {Name = text:gsub("[^%w]", ""), Text = text, Size = UDim2.new(width or 1, width and -Space.tight or 0, 0, Touch.minimum),
-        Position = UDim2.new(x or 0, 0, 0, 0), BackgroundColor3 = color or C.raised, BorderSizePixel = 0,
-        TextColor3 = C.text, TextSize = Text.control, Font = Fonts.medium, TextWrapped = true,
-        AutoButtonColor = true, ZIndex = parent.ZIndex + 1}, parent)
-    corners(b, Radius.control)
-    if callback then
-        self:connect(b.Activated, function(...)
+    local button, control
+    button, control = self.axium:button(parent, {
+        text = text,
+        props = orderedProperties(parent, {Size = UDim2.new(width or 1, width and -Space.tight or 0, 0, Touch.minimum),
+            Position = UDim2.new(x or 0, 0, 0, 0), BackgroundColor3 = color or C.raised, ZIndex = parent.ZIndex + 1}),
+        connect = function(signal, run) return self:connect(signal, run, dynamic) end,
+        pressFeedback = text == "Save" or text == "Done",
+        dispatchDisabled = true,
+        onActivated = callback and function(...)
             local input = self.app.input
             if self.onboardingOpen or (input and input.isBusy and input:isBusy()) then return end
-            if self.helpMode and not self.modalOpen and b ~= self.helpExit then
-                self:showActionReference(self.helpActions[b] or "compatibility")
+            if self.helpMode and not self.modalOpen and button ~= self.helpExit then
+                self:showActionReference(self.helpActions[button] or "compatibility")
                 return
             end
-            if self.disabled[b] then return end
+            if self.disabled[button] then return end
             callback(...)
-        end, dynamic)
-    end
-    return b
+        end or nil,
+    })
+    self.controlStates[button] = control
+    return button
 end
 
 function UI:buttonIcon(button, iconName, size)
-    local icon = Lucide.mount(button, iconName, {size = size or 17, color = button.TextColor3,
-        position = UDim2.new(.5, 0, 0, 6), anchor = Vector2.new(.5, 0)})
-    if not icon then return end
-    button.TextYAlignment = Enum.TextYAlignment.Bottom
-    button.TextSize = Text.caption
-    make("UIPadding", {PaddingBottom = UDim.new(0, 4)}, button)
-    self.buttonIcons[button] = icon
+    local control = self.controlStates[button]
+    if not control then return end
+    self.buttonIcons[button] = control:setIcon(iconName, size)
     self.buttonIconColors[button] = button.TextColor3
 end
 
+function UI:mountIcons(specifications)
+    for _, spec in ipairs(specifications) do self:buttonIcon(spec[1], spec[2], spec[3]) end
+end
+
 function UI:tintButtonIcon(button)
-    local icon = self.buttonIcons[button]
     local color = button.TextColor3
-    if icon and self.buttonIconColors[button] ~= color then
+    if self.buttonIcons[button] and self.buttonIconColors[button] ~= color then
         self.buttonIconColors[button] = color
-        Lucide.setColor(icon, color)
+        self.controlStates[button]:tintIcon()
     end
 end
 
 function UI:enable(button, enabled, enabledColor)
+    enabled = not not enabled
     self.disabled[button] = not enabled or nil
-    button.AutoButtonColor = enabled
-    pcall(function() button.Interactable = enabled or self.helpMode == true end)
-    button.TextColor3 = enabled and (enabledColor or C.text) or C.quiet
-    self:tintButtonIcon(button)
+    local color = enabled and (enabledColor or C.text) or C.quiet
+    local interactive = enabled or self.helpMode == true
+    local state = self.controlStates[button]
+    if state and (state.enabled ~= enabled or button.TextColor3 ~= color or state.hostInteractable ~= interactive) then
+        state.hostInteractable = interactive
+        state:setEnabled(enabled, {color = color, interactable = interactive})
+        self.buttonIconColors[button] = button.TextColor3
+    end
 end
 
 function UI:textbox(parent, placeholder, initial, callback, width, x, dynamic)
-    local b = make("TextBox", {Name = placeholder:gsub("[^%w]", ""), Text = initial or "", PlaceholderText = placeholder,
-        PlaceholderColor3 = C.muted, ClearTextOnFocus = false, Size = UDim2.new(width or 1, width and -Space.tight or 0, 0, Touch.minimum),
-        Position = UDim2.new(x or 0, 0, 0, 0), BackgroundColor3 = C.field, BorderSizePixel = 0,
-        TextColor3 = C.text, TextSize = Text.body, Font = Fonts.body, ZIndex = parent.ZIndex + 1}, parent)
-    corners(b, Radius.field)
-    local stroke = outline(b)
-    self:connect(b.Focused, function()
+    local object, field
+    local function acceptsInput()
         local input = self.app.input
-        if self.onboardingOpen or self.helpMode or (input and input.isBusy and input:isBusy()) then b:ReleaseFocus(); return end
-        stroke.Color, stroke.Transparency = C.cyan, .05
-    end, dynamic)
-    self:connect(b.FocusLost, function() stroke.Color, stroke.Transparency = C.border, .35 end, dynamic)
-    if callback then
-        self.presentedText[b] = b.Text
-        self:connect(b.FocusLost, function(enter)
-            local input = self.app.input
-            if not self.onboardingOpen and not self.helpMode and b.TextEditable ~= false and b.Text ~= self.presentedText[b]
-                and not (input and input.isBusy and input:isBusy()) then callback(b.Text, enter) end
-        end, dynamic)
+        return not (self.onboardingOpen or self.helpMode or (input and input.isBusy and input:isBusy()))
     end
-    return b
+    object, field = self.axium:field(parent, {
+        placeholder = placeholder,
+        text = initial,
+        props = orderedProperties(parent, {Size = UDim2.new(width or 1, width and -Space.tight or 0, 0, Touch.minimum),
+            Position = UDim2.new(x or 0, 0, 0, 0), ZIndex = parent.ZIndex + 1}),
+        connect = function(signal, run) return self:connect(signal, run, dynamic) end,
+        canFocus = function() return acceptsInput() and object.TextEditable ~= false end,
+        canCommit = function() return acceptsInput() and object.TextEditable ~= false end,
+        onCommit = callback,
+    })
+    self.controlStates[object] = field
+    return object
 end
 
 function UI:syncTextBox(box, text)
-    if not box:IsFocused() then
-        self.presentedText[box] = text
-        if box.Text ~= text then box.Text = text end
-    end
+    self.controlStates[box]:sync(text)
 end
 
 function UI:section(parent, title)
@@ -250,14 +257,20 @@ function UI:bindScroll(scroller, body, spacing)
     updateCanvas()
 end
 
+function UI:showChrome(object, transparency, channel)
+    if not self.motion or self.motion:isReduced() then return end
+    object.BackgroundTransparency = math.min(1, transparency + .24)
+    self.motion:play(object, channel or "surface", {BackgroundTransparency = transparency},
+        {duration = Design.motion.enter})
+end
+
 function UI:dialog(title, message, text, actions)
     if self.app.input then self.app.input:cancel() end
     self:closeModal()
     local shield = make("TextButton", {Name = "DialogShield", Text = "", AutoButtonColor = false, BackgroundColor3 = C.scrim,
         BackgroundTransparency = .32, Size = UDim2.fromScale(1, 1), ZIndex = 70}, self.root)
-    local card = make("Frame", {Name = "Dialog", BackgroundColor3 = C.surface, BorderSizePixel = 0, ZIndex = 71}, shield)
-    corners(card, Radius.dialog)
-    outline(card)
+    local card = self.axium:panel(shield, {radius = Radius.dialog,
+        props = {Name = "Dialog", BackgroundTransparency = 0, ZIndex = 71}})
     self.modalGui, self.modalConnections, self.modalOpen = shield, {}, true
     self.dialogCard, self.dialogHasText = card, text ~= nil
     local heading = label(card, title, 28, 16)
@@ -265,10 +278,8 @@ function UI:dialog(title, message, text, actions)
     heading.Size = UDim2.new(1, -24, 0, 28)
     heading.Font, heading.ZIndex = Enum.Font.GothamBold, 72
     truncate(heading)
-    local scroller = make("ScrollingFrame", {Name = "DialogContent", BackgroundTransparency = 1, BorderSizePixel = 0,
-        Position = UDim2.fromOffset(12, 36), Size = UDim2.new(1, -24, 1, -92), CanvasSize = UDim2.new(),
-        Active = true, ClipsDescendants = true,
-        ScrollBarThickness = 3, ScrollBarImageColor3 = C.cyan, ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 72}, card)
+    local scroller = self.axium:scroll(card, {props = {Name = "DialogContent", Position = UDim2.fromOffset(12, 36),
+        Size = UDim2.new(1, -24, 1, -92), CanvasSize = UDim2.new(), ScrollBarImageColor3 = C.border, ZIndex = 72}})
     self.dialogHeading, self.dialogScroller = heading, scroller
     local body = make("Frame", {Name = "Content", BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 72}, scroller)
@@ -305,6 +316,7 @@ function UI:dialog(title, message, text, actions)
         if entry.primary then b.TextColor3 = C.ink end
     end
     self:layoutDialog()
+    self:showChrome(card, 0, "dialog")
     return box, body
 end
 
@@ -350,7 +362,11 @@ function UI:closeModal()
     for _, c in ipairs(self.modalConnections or {}) do c:Disconnect() end
     self.modalConnections, self.modalOpen, self.pickerRows = {}, false, nil
     self.previewLayer, self.previewLayerKey, self.pickerPreviewOutline, self.pickerLayerOnly, self.pickerContext = nil, nil, nil, nil, nil
-    if self.modalGui then self.modalGui:Destroy(); self.modalGui = nil end
+    if self.modalGui then
+        if self.motion and self.dialogCard then self.motion:cancel(self.dialogCard) end
+        self.modalGui:Destroy()
+        self.modalGui = nil
+    end
     self.dialogCard, self.dialogHeading, self.dialogScroller, self.dialogMaxHeight, self.dialogWidth = nil, nil, nil, nil, nil
 end
 
@@ -382,14 +398,38 @@ function UI:layerState(record)
     return {ignored = record.ignored == true, locked = record.locked == true}
 end
 
+local contextualIcons = {
+    ["Save layout"] = "save", ["Reset All Changes"] = "rotate-ccw", ["Undo last change"] = "undo-2",
+    ["Redo last change"] = "redo-2", ["Preview profile"] = "eye", ["Rename"] = "pencil", ["Rename group"] = "pencil",
+    ["Duplicate"] = "copy", ["Delete profile"] = "trash-2", ["Delete group"] = "trash-2",
+    ["Select group"] = "group", ["Add selection"] = "plus", ["Remove selection"] = "minus",
+    ["Reset members"] = "rotate-ccw", ["Details"] = "info", ["Select parent"] = "corner-up-left",
+    ["Select siblings"] = "group", ["Choose children"] = "layers", ["Clear selection"] = "x",
+    ["Ignore in editor"] = "eye-off", ["Unignore"] = "eye", ["Lock editing"] = "lock", ["Unlock editing"] = "lock-open",
+    ["Precision and appearance"] = "sliders-horizontal", ["Layer actions"] = "layers", ["Select through"] = "scan",
+}
+
+function UI:menuRow(parent, entry, callback, connections)
+    local iconName = entry[4] or contextualIcons[entry[1]]
+    if not iconName or not Lucide.has(iconName) then
+        return self:button(parent, entry[1], callback, nil, nil, entry[3], connections)
+    end
+    local row = frame(parent, Touch.minimum)
+    local button = self:button(row, entry[1], callback, nil, nil, entry[3], connections)
+    button.TextXAlignment = Enum.TextXAlignment.Left
+    make("UIPadding", {PaddingLeft = UDim.new(0, 39), PaddingRight = UDim.new(0, 10)}, button)
+    Lucide.mount(row, iconName, {size = 17, position = UDim2.fromOffset(19, 22), color = C.muted, zIndex = button.ZIndex + 1})
+    return button
+end
+
 function UI:contextMenu(title, description, entries)
     local _, body = self:dialog(title, description or "", nil, {{label = "Close"}})
     self.dialogMaxHeight = math.min(330, 130 + #entries * 50)
     for _, entry in ipairs(entries) do
-        self:button(body, entry[1], function()
+        self:menuRow(body, entry, function()
             self:closeModal()
             entry[2]()
-        end, nil, nil, entry[3], self.modalConnections)
+        end, self.modalConnections)
     end
     self:layoutDialog()
 end
@@ -717,15 +757,20 @@ function UI:listItem(parent, primary, secondary, activate, connections, active)
     button.Name = "ListItem"
     button.Size = UDim2.new(1, 0, 0, 52)
     button.BackgroundTransparency = active and 0 or .42
+    local symbol = parent == self.groupList and "group" or "save"
+    local icon = Lucide.mount(button, symbol, {size = 18, position = UDim2.fromOffset(24, 26), color = C.muted})
+    local left = icon and 46 or 12
     local title = label(button, primary, 22, Text.body)
-    title.Position, title.Size, title.Font = UDim2.fromOffset(12, 4), UDim2.new(1, -53, 0, 22), Fonts.medium
+    title.Position, title.Size, title.Font = UDim2.fromOffset(left, 4), UDim2.new(1, -left - 41, 0, 22), Fonts.medium
     truncate(title)
     local caption = label(button, secondary, 17, Text.caption)
-    caption.Position, caption.Size, caption.TextColor3 = UDim2.fromOffset(12, 27), UDim2.new(1, -53, 0, 17), C.muted
+    caption.Position, caption.Size, caption.TextColor3 = UDim2.fromOffset(left, 27), UDim2.new(1, -left - 41, 0, 17), C.muted
     truncate(caption)
-    local menu = label(button, "...", 44, Text.section)
-    menu.Position, menu.Size, menu.TextColor3 = UDim2.new(1, -40, 0, 2), UDim2.fromOffset(34, 44), C.quiet
-    menu.TextXAlignment = Enum.TextXAlignment.Center
+    if not Lucide.mount(button, "ellipsis", {size = 17, position = UDim2.new(1, -23, .5, 0), color = C.quiet}) then
+        local menu = label(button, "...", 44, Text.section)
+        menu.Position, menu.Size, menu.TextColor3 = UDim2.new(1, -40, 0, 2), UDim2.fromOffset(34, 44), C.quiet
+        menu.TextXAlignment = Enum.TextXAlignment.Center
+    end
     return button
 end
 
@@ -915,6 +960,7 @@ function UI:makeSettings()
         function() if self.app.clearLayerStates then self.app:clearLayerStates("locked") end end) end}})
     self:section(body, "Appearance")
     self:toggle(body, "Canvas grid", "grid", true)
+    self:toggle(body, "Reduce interface motion", "reducedMotion", false, "smart")
     self.preferenceFields.gridSize = self:labeledField(body, "Grid spacing (px)", "4–128", tostring(self.app.preferences.gridSize or 24), function(v)
         local n = tonumber(v); if n and n >= 4 and n <= 128 then self.app:setPreference("gridSize", n) else self.app:status("Grid spacing must be 4–128 pixels.") end
     end)
@@ -1012,13 +1058,13 @@ function UI:refreshReference()
     local sections = ActionReference.search(query)
     for _, section in ipairs(sections) do
         local matches = section.items
-        self:button(self.referenceList, section.title .. "  /  " .. tostring(#matches), function()
+        self:menuRow(self.referenceList, {section.title .. "  /  " .. tostring(#matches), nil, nil, section.icon}, function()
             local actions = {}
             for _, item in ipairs(matches) do
-                actions[#actions + 1] = {item.label, function() self:showActionReference(item.id) end}
+                actions[#actions + 1] = {item.label, function() self:showActionReference(item.id) end, nil, item.icon}
             end
             self:contextMenu(section.title, "Choose a control to see what it does.", actions)
-        end, nil, nil, nil, self.referenceConnections)
+        end, self.referenceConnections)
     end
     if #sections == 0 then label(self.referenceList, "No matching actions.", 40, 12).TextColor3 = C.muted end
 end
@@ -1114,10 +1160,9 @@ function UI:openHistory()
 end
 
 function UI:makeToolbar()
-    local toolbar = make("Frame", {Name = "Toolbar", BackgroundColor3 = C.surface, BackgroundTransparency = .035,
-        BorderSizePixel = 0, ZIndex = 34, Visible = false, Active = true}, self.root)
+    local toolbar = self.axium:panel(self.root, {props = {Name = "Toolbar", BackgroundTransparency = .035,
+        ZIndex = 34, Visible = false, Active = true}})
     self.toolbar = toolbar
-    corners(toolbar, Radius.surface); outline(toolbar)
     self.toolbarGrip = self:button(toolbar, "", nil, nil, nil, C.field)
     self.toolbarGrip.Name = "MoveToolbar"
     self.toolbarGrip.Position, self.toolbarGrip.Size = UDim2.fromOffset(2, 2), UDim2.fromOffset(Touch.minimum, Touch.minimum)
@@ -1205,17 +1250,12 @@ function UI:makeVisualSlider(parent, kind, title)
     local value = label(button, "", 19, 12)
     value.Position, value.Size = UDim2.new(.7, 0, 0, 1), UDim2.new(.3, -10, 0, 19)
     value.TextColor3, value.TextXAlignment = C.muted, Enum.TextXAlignment.Right
-    local track = make("Frame", {Name = "Track", BackgroundColor3 = C.border, BorderSizePixel = 0,
-        Position = UDim2.fromOffset(15, 27), Size = UDim2.new(1, -30, 0, 4)}, button)
-    corners(track, 2)
-    local fill = make("Frame", {Name = "Amount", BackgroundColor3 = C.cyan, BorderSizePixel = 0,
-        Size = UDim2.fromScale(0, 1)}, track)
-    corners(fill, 2)
-    local thumb = make("Frame", {Name = "Thumb", BackgroundColor3 = C.cyan, BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(0, .5), Size = UDim2.fromOffset(14, 14)}, track)
-    corners(thumb, 7)
+    local slider = self.axium:slider(parent, {object = button, trackProps = {
+        Position = UDim2.fromOffset(15, 27), Size = UDim2.new(1, -30, 0, 4),
+    }})
     self.visualSliders[kind] = button
-    self.visualControls[kind] = {button = button, caption = caption, value = value, track = track, fill = fill, thumb = thumb}
+    self.visualControls[kind] = {button = button, caption = caption, value = value, track = slider.track,
+        fill = slider.fill, thumb = slider.thumb, slider = slider}
 end
 
 function UI:makeTransformTools(body, sizePanel)
@@ -1230,6 +1270,9 @@ function UI:makeTransformTools(body, sizePanel)
         end}
     end
     self.moveNudges = self:row(self.toolPanels.move, moveButtons)
+    self.visualNotice = label(self.toolPanels.move, "Tap area may stay at the original slot.", 27, Text.caption)
+    self.visualNotice.TextColor3, self.visualNotice.Visible = C.warning, false
+    self.visualNotice.TextXAlignment = Enum.TextXAlignment.Center
 
     self:makeVisualSlider(self.toolPanels.rotate, "rotation", "Angle")
     self.rotateNudges = self:row(self.toolPanels.rotate, {{"-90°", function()
@@ -1259,11 +1302,9 @@ function UI:makeTransformTools(body, sizePanel)
 end
 
 function UI:makeQuickEdit()
-    local panel = make("Frame", {Name = "QuickEdit", BackgroundColor3 = C.surface, BackgroundTransparency = .04,
-        BorderSizePixel = 0, ZIndex = 24, Visible = false, Active = true, ClipsDescendants = true}, self.root)
+    local panel = self.axium:panel(self.root, {props = {Name = "QuickEdit", ZIndex = 24,
+        Visible = false, Active = true, ClipsDescendants = true}})
     self.panel = panel
-    corners(panel, 13)
-    outline(panel)
     self.inspectorGrip = self:button(panel, "", nil)
     self.inspectorGrip.Name = "MoveInspector"
     self.inspectorGrip.Position, self.inspectorGrip.Size = UDim2.fromOffset(7, 4), UDim2.new(1, -64, 0, 44)
@@ -1296,6 +1337,18 @@ function UI:makeQuickEdit()
     self.quickScopeButton.Position, self.quickScopeButton.Size = UDim2.new(1, -119, 0, 4), UDim2.fromOffset(67, 44)
     self.quickScopeButton.TextSize, self.quickScopeButton.TextColor3, self.quickScopeButton.Visible = Text.caption, C.cyan, false
     self:buttonIcon(self.quickScopeButton, "layers", 14)
+    self.scopeRail = make("Frame", {Name = "EditScope", BackgroundColor3 = C.field, BorderSizePixel = 0,
+        Position = UDim2.fromOffset(8, 47), Size = UDim2.new(1, -16, 0, Touch.minimum), ZIndex = 27, Visible = false}, panel)
+    corners(self.scopeRail, Radius.control)
+    self.scopeButtons = {}
+    self.scopeIcons = {}
+    for i, item in ipairs({{"whole", "Whole control", "target"}, {"layer", "Individual layer", "layers"}, {"container", "Entire container", "panel-right"}}) do
+        local mode = item[1]
+        local button = self:button(self.scopeRail, item[2], function() self:chooseScope(mode) end, 1 / 3, (i - 1) / 3)
+        if i == 3 then button.Size = UDim2.new(1 / 3, 0, 0, Touch.minimum) end
+        self.scopeIcons[#self.scopeIcons + 1] = {button, item[3], 14}
+        self.scopeButtons[mode] = button
+    end
     local tabs = make("Frame", {Name = "TransformTools", BackgroundColor3 = C.field, BorderSizePixel = 0,
         Position = UDim2.fromOffset(8, 47), Size = UDim2.new(1, -16, 0, 44), ZIndex = 25}, panel)
     corners(tabs, 10)
@@ -1307,11 +1360,8 @@ function UI:makeQuickEdit()
         self:buttonIcon(button, item[3], 15)
         self.transformButtons[tool] = button
     end
-    local body = make("ScrollingFrame", {Name = "QuickControls", BackgroundTransparency = 1, BorderSizePixel = 0,
-        Position = UDim2.fromOffset(8, 96), Size = UDim2.new(1, -16, 1, -102),
-        CanvasSize = UDim2.fromOffset(0, 142), ScrollBarThickness = 2, ScrollingDirection = Enum.ScrollingDirection.Y,
-        Active = true, ScrollingEnabled = true, ClipsDescendants = true,
-        ScrollBarImageColor3 = C.cyan, ZIndex = 25}, panel)
+    local body = self.axium:scroll(panel, {props = {Name = "QuickControls", Position = UDim2.fromOffset(8, 96),
+        Size = UDim2.new(1, -16, 1, -102), CanvasSize = UDim2.fromOffset(0, 142), ScrollBarThickness = 2, ZIndex = 25}})
     self.quickBody = body
     local sizePanel = frame(body, 92)
     self.slider = self:button(sizePanel, "", nil)
@@ -1328,15 +1378,8 @@ function UI:makeQuickEdit()
     self.sliderReference.ZIndex, self.sliderReference.TextColor3 = 28, C.muted
     self.sliderReference.TextXAlignment = Enum.TextXAlignment.Right
     truncate(self.sliderReference)
-    self.sliderTrack = make("Frame", {Name = "Track", BackgroundColor3 = C.border, BorderSizePixel = 0,
-        Position = UDim2.fromOffset(15, 26), Size = UDim2.new(1, -30, 0, 3), ZIndex = 28}, self.slider)
-    corners(self.sliderTrack, 2)
-    self.sliderFill = make("Frame", {Name = "Amount", BackgroundColor3 = C.cyan, BorderSizePixel = 0,
-        Size = UDim2.fromScale(0, 1), ZIndex = 29}, self.sliderTrack)
-    corners(self.sliderFill, 2)
-    self.sliderThumb = make("Frame", {Name = "Thumb", BackgroundColor3 = C.cyan, BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(0, .5), Size = UDim2.fromOffset(14, 14), ZIndex = 30}, self.sliderTrack)
-    corners(self.sliderThumb, 7)
+    self.sizeSliderControl = self.axium:slider(sizePanel, {object = self.slider})
+    self.sliderTrack, self.sliderFill, self.sliderThumb = self.sizeSliderControl.track, self.sizeSliderControl.fill, self.sizeSliderControl.thumb
     local values = frame(sizePanel, 44)
     values.Position, values.ZIndex = UDim2.fromOffset(0, 48), 26
     local stepper = make("Frame", {Name = "SizeStepper", BackgroundColor3 = C.raised, BorderSizePixel = 0,
@@ -1401,22 +1444,48 @@ function UI:refreshScopeButton()
     self.inspectorGrip.Size = UDim2.new(1, self.scopeAvailable and -130 or -64, 0, Touch.minimum)
 end
 
-function UI:openScopeMenu()
+function UI:scopeItemsAvailable(mode)
     local scopes = self.quickScopes
-    if not scopes or not self.app.selectScope then return end
-    local entries = {}
-    for _, mode in ipairs({"whole", "layer", "container"}) do
-        local record = scopes[mode]
-        if record or (mode == "layer" and scopes.whole and self.app.scopeLayers) then
-            local caption = scopeLabels[mode]
-            entries[#entries + 1] = {caption, function()
-                if mode == "layer" and (not record or record.key == self.app.selection[1]) and scopes.whole then
-                    self:openScopeLayers(scopes.whole.key)
-                else self.app:selectScope(mode) end
-            end, scopes.current == mode and C.selected or nil}
+    return scopes and (scopes[mode] ~= nil or (mode == "layer" and scopes.whole and self.app.scopeLayers ~= nil)) == true
+end
+
+function UI:paintScopeRail()
+    if not self.scopeRail then return end
+    local active = self.scopeRailOpen and self.scopeAvailable and not self.quickKeyboard and self.panel.Visible
+    self.scopeRail.Visible = active == true
+    if active then
+        if self.scopeIcons then
+            self:mountIcons(self.scopeIcons)
+            self.scopeIcons = nil
         end
+        self.quickTabs.Visible = false
+        for mode, button in pairs(self.scopeButtons) do
+            local current = self.quickScopes.current == mode
+            self:enable(button, self:scopeItemsAvailable(mode), current and C.cyan or nil)
+            button.BackgroundTransparency = current and 0 or 1
+            button.BackgroundColor3 = C.selected
+        end
+        self.scopeButtons.container.Text = self:scopedMoveCopy() == "Select entire bar" and "Entire bar" or "Entire container"
     end
-    self:contextMenu("Edit scope", "Choose which part of the control you want to edit.", entries)
+end
+
+function UI:openScopeMenu()
+    if not self.quickScopes or not self.app.selectScope then return end
+    if self.app.input then self.app.input:cancel() end
+    self.scopeRailOpen = not self.scopeRailOpen
+    self:updateSelection()
+    if self.scopeRailOpen then self:showChrome(self.scopeRail, 0, "scope") end
+end
+
+function UI:chooseScope(mode)
+    local scopes = self.quickScopes
+    if not self:scopeItemsAvailable(mode) then return end
+    local record = scopes[mode]
+    self.scopeRailOpen = false
+    if mode == "layer" and (not record or record.key == self.app.selection[1]) and scopes.whole then
+        self:openScopeLayers(scopes.whole.key)
+    else self.app:selectScope(mode) end
+    self:updateSelection()
 end
 
 function UI:openScopeLayers(wholeKey)
@@ -1440,6 +1509,13 @@ end
 function UI:openQuickAction()
     local caps, focus = self.selectionCapabilities or {}, self.app.groupFocus
     if self.selectionLayerState and self.selectionLayerState.locked then return self:changeLayerState("locked") end
+    if caps.visualOnly and self.app.selectScope then
+        return self.app:selectScope("whole")
+    end
+    if caps.visualTarget and not caps.move and self.app.selectVisualMove then
+        if self.app:selectVisualMove() then self:setTransformTool("move") end
+        return
+    end
     if caps.parentKey and not caps.move then return self:selectContainer() end
     if focus and focus.member and self.app.returnToGroup then return self.app:returnToGroup() end
     if #self.app.selection > 1 and self.app.quickGroup then
@@ -1453,24 +1529,27 @@ function UI:openQuickAction()
     self:contextMenu("Selection tools", "", entries)
 end
 
-local destinations = {{"Elements", "Layers", 61}, {"Advanced", "Edit tools", 70}, {"Groups", "Groups", 61},
-    {"Profiles", "Profiles", 63}, {"Settings", "Settings", 66}, {"Help", "Help", 48}}
+local destinations = {{"Elements", "Layers", 61, "layers"}, {"Advanced", "Edit tools", 70, "sliders-horizontal"},
+    {"Groups", "Groups", 61, "group"}, {"Profiles", "Profiles", 63, "save"},
+    {"Settings", "Settings", 66, "settings"}, {"Help", "Help", 48, "circle-help"}}
 
 function UI:makeWorkspace()
-    self.workspace = make("Frame", {Name = "Workspace", BackgroundColor3 = C.surface, BorderSizePixel = 0,
-        ZIndex = 40, Visible = false, Active = true, ClipsDescendants = true}, self.root)
-    corners(self.workspace, Radius.surface); outline(self.workspace)
+    self.workspaceIcons = {}
+    self.workspace = self.axium:panel(self.root, {props = {Name = "Workspace", BackgroundTransparency = 0,
+        ZIndex = 40, Visible = false, Active = true, ClipsDescendants = true}})
     local header = frame(self.workspace, 44)
     header.Position, header.Size, header.ZIndex = UDim2.fromOffset(8, 4), UDim2.new(1, -16, 0, 44), 41
     local back = self:button(header, "Canvas", function() self:setWorkspace(false) end)
     back.Size = UDim2.fromOffset(68, 44)
     back.BackgroundTransparency, back.TextColor3 = 1, C.cyan
+    self.workspaceIcons[#self.workspaceIcons + 1] = {back, "chevron-left", 15}
     self.workspaceHeading = label(header, "Layers", 44, Text.title)
     self.workspaceHeading.Position, self.workspaceHeading.Size = UDim2.fromOffset(75, 0), UDim2.new(1, -195, 0, 44)
     self.workspaceHeading.Font = Fonts.strong
     truncate(self.workspaceHeading)
     self.workspaceActions = self:button(header, "Actions", function() self:openWorkspaceActions() end, nil, nil, C.field)
     self.workspaceActions.Position, self.workspaceActions.Size = UDim2.new(1, -110, 0, 0), UDim2.fromOffset(57, 44)
+    self.workspaceIcons[#self.workspaceIcons + 1] = {self.workspaceActions, "ellipsis", 15}
     self.workspaceMenu = self:button(header, "Choose section", function()
         local entries = {}
         for _, destination in ipairs(destinations) do
@@ -1487,11 +1566,10 @@ function UI:makeWorkspace()
     self.workspaceGrip.TextXAlignment = Enum.TextXAlignment.Left
     make("UIPadding", {PaddingLeft = UDim.new(0, 5)}, self.workspaceGrip)
     self.workspaceMenu.Visible = false
-    self.tabs = make("ScrollingFrame", {Name = "ToolsNavigation", BackgroundTransparency = 1, BorderSizePixel = 0,
-        ScrollBarThickness = 2, ScrollBarImageColor3 = C.cyan, ScrollingDirection = Enum.ScrollingDirection.X,
-        Active = true, ClipsDescendants = true,
+    self.tabs = self.axium:scroll(self.workspace, {props = {Name = "ToolsNavigation",
+        ScrollBarThickness = 2, ScrollingDirection = Enum.ScrollingDirection.X,
         Position = UDim2.fromOffset(8, 50), Size = UDim2.new(1, -16, 0, 47),
-        CanvasSize = UDim2.fromOffset(330, 0), ZIndex = 41}, self.workspace)
+        CanvasSize = UDim2.fromOffset(330, 0), ZIndex = 41}})
     self.tabButtons, self.tabMarks, self.pages, self.pageBodies = {}, {}, {}, {}
     local navX = 0
     self.tabPositions = {}
@@ -1501,18 +1579,16 @@ function UI:makeWorkspace()
         self.tabPositions[name] = navX
         button.Position, button.Size = UDim2.fromOffset(navX, 0), UDim2.fromOffset(width, 44)
         button.BackgroundTransparency = 1
+        self.workspaceIcons[#self.workspaceIcons + 1] = {button, destination[4], 14}
         local mark = make("Frame", {Name = "ActiveSection", BackgroundColor3 = C.cyan, BorderSizePixel = 0,
             AnchorPoint = Vector2.new(.5, 1), Position = UDim2.new(.5, 0, 1, -2), Size = UDim2.new(1, -16, 0, 2),
             Visible = name == "Elements"}, button)
         corners(mark, 1)
         self.tabButtons[name], self.tabMarks[name] = button, mark
         navX = navX + width + 3
-        local page = make("ScrollingFrame", {Name = name, BackgroundTransparency = 1, BorderSizePixel = 0,
-            ScrollBarThickness = 3, ScrollBarImageColor3 = C.cyan, CanvasSize = UDim2.new(),
-            Active = true, ClipsDescendants = true,
+        local page = self.axium:scroll(self.workspace, {props = {Name = name, CanvasSize = UDim2.new(),
             AutomaticCanvasSize = Enum.AutomaticSize.None, Position = UDim2.fromOffset(10, 102),
-            Size = UDim2.new(1, -20, 1, -110), Visible = name == "Elements", ZIndex = 41,
-            ScrollingDirection = Enum.ScrollingDirection.Y}, self.workspace)
+            Size = UDim2.new(1, -20, 1, -110), Visible = name == "Elements", ZIndex = 41}})
         local body = make("Frame", {Name = "Content", BackgroundTransparency = 1, Size = UDim2.new(1, -6, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 42}, page)
         self:bindScroll(page, body, 6)
@@ -1573,7 +1649,7 @@ function UI.new(app, playerGui, services)
     local self = setmetatable({app = app, services = services, connections = {}, elementConnections = {}, groupConnections = {},
         profileConnections = {}, missingConnections = {}, selectionConnections = {}, groupMemberConnections = {}, toggles = {},
         handles = {}, guideObjects = {}, gridObjects = {}, disabled = setmetatable({}, {__mode = "k"}),
-        presentedText = setmetatable({}, {__mode = "k"}), buttonIcons = setmetatable({}, {__mode = "k"}),
+        controlStates = setmetatable({}, {__mode = "k"}), buttonIcons = setmetatable({}, {__mode = "k"}),
         buttonIconColors = setmetatable({}, {__mode = "k"}), helpActions = setmetatable({}, {__mode = "k"}), referenceConnections = {},
         visible = false, tab = "Elements", collapsed = false, elementPage = 1, builtinKeys = {},
         layerFilter = "Visible", collapsedLayers = {}, transformTool = "size", opacityScope = "element", surfaceRects = {}}, UI)
@@ -1586,13 +1662,19 @@ function UI.new(app, playerGui, services)
             self.gui.ClipToDeviceSafeArea = false
         end)
         self.root = make("Frame", {Name = "EditorRoot", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1}, self.gui)
+        self.reducedMotion = self.app.smartPreferences and self.app.smartPreferences.reducedMotion == true
+        self.axium = Axium.new({services = self.services, reducedMotion = self.reducedMotion, onError = function(problem)
+            self.app:log("Axium: " .. tostring(problem))
+        end})
+        self.motion = self.axium.motion
         self:makeCanvas()
         self:makeToolbar()
         self:makeQuickEdit()
         self:makeWorkspace()
 
-        self.notifications = Notifications.new(self.root, self.services)
+        self.notifications = Notifications.new(self.root, self.services, {motion = self.motion})
         self.onboarding = Onboarding.new(self.root, self.services, {
+            motion = self.motion,
             finished = function(outcome, mode)
                 if (mode == "quick" or mode == nil) and (outcome == "skipped" or outcome == "completed")
                     and self.app.markTutorialSeen then self.app:markTutorialSeen() end
@@ -1667,6 +1749,7 @@ function UI:setCollapsed(collapsed)
     if self.collapsed == collapsed then return end
     if self.app.input then self.app.input:cancel() end
     self.collapsed = collapsed
+    if collapsed then self.scopeRailOpen = false end
     self:showSurfaces()
     self:updateSelection()
     self:layoutNotifications()
@@ -1674,12 +1757,18 @@ function UI:setCollapsed(collapsed)
 end
 
 function UI:setWorkspace(open)
+    if open and self.workspaceIcons then
+        self:mountIcons(self.workspaceIcons)
+        self.workspaceIcons = nil
+    end
     if self.workspaceOpen ~= open then
         if self.app.input then self.app.input:cancel() end
         self.workspaceOpen = open
+        if open then self.scopeRailOpen = false end
         if open and self.tab == "Elements" then self.elementRevision = nil end
         self:showSurfaces()
         self:updateSelection()
+        if open then self:showChrome(self.workspace, 0, "workspace") end
         self:layoutNotifications()
     end
     self:refreshToolbar()
@@ -1703,6 +1792,7 @@ function UI:setTab(name)
     for key, page in pairs(self.pages) do page.Visible = key == name end
     for key, button in pairs(self.tabButtons) do
         button.TextColor3 = key == name and C.text or C.muted
+        self:tintButtonIcon(button)
         self.tabMarks[key].Visible = key == name
     end
     self:setWorkspace(true)
@@ -1816,7 +1906,7 @@ end
 function UI:placeInspector()
     local plan = self.layoutPlan
     local panel = Layout.panelForSelection(plan, self.selectionDockBounds)
-    local maxHeight = ({actions = 106, inspect = 56, move = 196})[self.quickMode] or 244
+    local maxHeight = ({actions = 106, inspect = 56, move = 196, visual = 224})[self.quickMode] or 244
     if panel.h > maxHeight then
         local y = plan.portrait and panel.y + panel.h - maxHeight or panel.y
         panel = Layout.place({w = panel.w, h = maxHeight}, plan.content, panel.x, y)
@@ -1896,10 +1986,11 @@ function UI:viewportChanged()
 end
 
 function UI:positionQuickControls()
-    local hasTools = self.quickMode == "full" or self.quickMode == "move"
+    local hasTools = self.quickMode == "full" or self.quickMode == "move" or self.quickMode == "visual"
     self.quickTabs.Visible = hasTools and not self.quickKeyboard
     local top = self.quickKeyboard and 6 or (hasTools and 96 or 52)
     self.quickBody.Position, self.quickBody.Size = UDim2.fromOffset(8, top), UDim2.new(1, -16, 1, -top - 6)
+    self:paintScopeRail()
 end
 
 function UI:layoutKeyboard(keyboard)
@@ -2207,11 +2298,9 @@ function UI:paintVisualSlider(kind, info, enabled)
     control.caption.Text = rotation and (info and info.group and "Group angle" or "Angle")
         or (value ~= nil and "Relative opacity" or "No own appearance")
     local fraction = value and math.max(0, math.min(1, (value - minimum) / math.max(.01, maximum - minimum))) or 0
-    control.fill.Size = UDim2.fromScale(fraction, 1)
-    control.thumb.Position = UDim2.fromScale(fraction, .5)
+    control.slider:setFraction(fraction)
+    control.slider:setEnabled(self.visualEnabled[kind])
     control.thumb.Visible = value ~= nil
-    local accent = self.visualEnabled[kind] and C.cyan or C.quiet
-    control.fill.BackgroundColor3, control.thumb.BackgroundColor3 = accent, accent
 end
 
 function UI:updateSelection()
@@ -2239,11 +2328,13 @@ function UI:updateSelection()
     local focus = self.app.groupFocus
     local group = #self.app.selection > 1
     local directLock = self.selectionLayerState and self.selectionLayerState.locked
+    local visualAlternative = caps.visualTarget and not caps.move and self.app.selectVisualMove ~= nil
     local hint = group and "Drag the group to move" or (self.scopeAvailable and "Drag to move" or "Drag on the canvas to move")
     if self.app.previewState then hint = "Profile preview"
     elseif suspended then hint = "Profiles suspended"
     elseif checking then hint = "Checking layout"
     elseif directLock then hint = "Locked in the editor"
+    elseif caps.visualOnly then hint = "Visuals only"
     elseif caps.locked and group then hint = "Some group members are locked"
     elseif caps.locked then hint = "Contains a locked layer"
     elseif caps.parentKey and not caps.move then
@@ -2264,8 +2355,8 @@ function UI:updateSelection()
     if self.quickHint.Text ~= hint then self.quickHint.Text = hint end
 
     local hasTool = enabled.move or enabled.size or enabled.rotate or enabled.opacity
-    local mode = hasTool and (tool == "move" and "move" or "full")
-        or ((caps.parentKey or caps.locked or focus) and "actions" or "inspect")
+    local mode = hasTool and (tool == "move" and (caps.visualOnly and "visual" or "move") or "full")
+        or ((caps.parentKey or caps.locked or focus or visualAlternative) and "actions" or "inspect")
     if self.dockSelection or self.quickMode ~= mode then
         if self.dockSelection then self.selectionDockBounds = displayedBounds end
         self.dockSelection, self.quickMode = false, mode
@@ -2327,10 +2418,13 @@ function UI:updateSelection()
         button.BackgroundTransparency = key == tool and 0 or 1
         button.BackgroundColor3 = C.selected
     end
-    local visualOffset = mode == "move" and 48 or (mode == "full" and 96 or 0)
+    local visualOffset = mode == "visual" and 76 or (mode == "move" and 48 or (mode == "full" and 96 or 0))
+    self.visualNotice.Visible = mode == "visual"
+    self.toolPanels.move.Size = UDim2.new(1, 0, 0, mode == "visual" and 74 or 44)
+    self.moveNudges.Position = UDim2.fromOffset(0, mode == "visual" and 28 or 0)
     self.quickActions.Position = UDim2.fromOffset(0, visualOffset)
     self.quickBody.CanvasSize = UDim2.fromOffset(0, visualOffset + 46)
-    self.quickLock.Visible = sizeActive and info ~= nil
+    self.quickLock.Visible = sizeActive and info ~= nil and not visualAlternative
     self.toolReset.Visible = tool == "rotate" and rotationInfo ~= nil or tool == "opacity" and opacityInfo ~= nil
     self.toolReset.Text = tool == "rotate" and "Reset angle" or "Reset opacity"
     self:enable(self.toolReset, writable and self.toolReset.Visible)
@@ -2357,14 +2451,15 @@ function UI:updateSelection()
     end
     local more = "More"
     if directLock then more = "Unlock"
+    elseif caps.visualOnly then more = "Back to whole"
+    elseif visualAlternative then more = "Move visual contents"
     elseif caps.parentKey and not caps.move then more = self:scopedMoveCopy()
     elseif focus and focus.member then more = "Back to group"
     elseif group and self.app.quickGroup then more = focus and "Group tools" or "Quick group" end
     self.quickMore.Text = more
     if self.quickEditable ~= self.sliderEnabled then
         self.quickEditable = self.sliderEnabled
-        self.sliderThumb.BackgroundColor3 = self.sliderEnabled and C.cyan or C.quiet
-        self.sliderFill.BackgroundColor3 = self.sliderThumb.BackgroundColor3
+        self.sizeSliderControl:setEnabled(self.sliderEnabled)
         self.percent.TextEditable = self.sliderEnabled
         for _, action in ipairs(self.quickEdits) do self:enable(action, self.sliderEnabled) end
     end
@@ -2376,8 +2471,7 @@ function UI:updateSelection()
             if activeMin then minimum, maximum = activeMin, activeMax end
         end
         local fraction = math.max(0, math.min(1, (info.scale - minimum) / math.max(.001, maximum - minimum)))
-        self.sliderFill.Size = UDim2.fromScale(fraction, 1)
-        self.sliderThumb.Position = UDim2.fromScale(fraction, .5)
+        self.sizeSliderControl:setFraction(fraction)
         self.sliderTitle.Text = group and self.app.preferences.equalSize and "Member size" or (group and "Group size" or "Size")
         self.sliderReference.Text = info.original and "100% original" or "100% starting size"
         self:syncTextBox(self.percent, numberText(info.scale) .. "%")
@@ -2428,6 +2522,7 @@ function UI:describeSelection()
         self.selectionName.Text, self.quickName.Text = displayName(record), displayName(record)
         local description
         if self.selectionLayerState.locked then description = "Unlock this layer to change it."
+        elseif caps.visualOnly then description = "You are editing appearance only. The gameplay tap area may stay at the original slot."
         elseif caps.locked then description = "A locked layer depends on this one. Unlock it before changing the arrangement."
         elseif caps.parentKey and not caps.move then
             if self:scopedMoveCopy() == "Select entire bar" then
@@ -2511,10 +2606,13 @@ function UI:selectionChanged()
     if self.dead then return end
     local changed = self:watchSelection()
     if not self.visible then return end
+    if changed then self.scopeRailOpen = false end
     self:describeSelection()
     if changed then self.dockSelection = true end
+    local wasVisible = self.panel.Visible
     self:showSurfaces()
     self:updateSelection()
+    if not wasVisible and self.panel.Visible then self:showChrome(self.panel, .04, "inspector") end
     self:refreshToolbar()
     if changed then self:layoutNotifications() end
     if self.workspaceOpen and self.tab == "Elements" then
@@ -3029,6 +3127,11 @@ end
 
 function UI:refresh()
     if self.dead then return end
+    local reduce = self.app.smartPreferences and self.app.smartPreferences.reducedMotion == true
+    if reduce ~= self.reducedMotion then
+        self.reducedMotion = reduce
+        self.motion:setReduced(reduce)
+    end
     self:refreshToggles()
     if self.boxButton then self.boxButton.TextColor3 = self.app.preferences.boxSelect and C.cyan or C.muted end
     self:showSurfaces()
@@ -3051,7 +3154,7 @@ function UI:setVisible(visible)
     self.visible = visible == true
     self.canvas.Visible, self.overlay.Visible = self.visible, self.visible
     if not self.visible then
-        self.workspaceOpen, self.collapsed, self.helpMode = false, false, false
+        self.workspaceOpen, self.collapsed, self.helpMode, self.scopeRailOpen = false, false, false, false
         self.notifications:close()
         if self.onboarding then self.onboarding:close() end
         self:closeModal()
@@ -3073,6 +3176,7 @@ function UI:destroy()
     self:closeModal()
     if self.notifications then self.notifications:destroy() end
     if self.onboarding then self.onboarding:destroy() end
+    if self.axium then self.axium:destroy() end
     for _, list in ipairs({self.connections, self.elementConnections, self.profileConnections, self.groupConnections,
         self.missingConnections, self.selectionConnections, self.groupMemberConnections, self.referenceConnections}) do
         for _, connection in ipairs(list) do connection:Disconnect() end

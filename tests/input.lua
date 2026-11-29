@@ -543,6 +543,74 @@ check(app.starts == 0 and app.selection[1] == "whole" and app.rects.container.x 
     "a managed whole ability never moves an editable child or ancestor as a silent fallback")
 controller:destroy()
 
+app, ui, uis, controller = setupComposite("layer")
+local implicitScopes, compositeHits = app.selectionScopes, app.canvasHits
+function app:selectionScopes()
+    local scopes = implicitScopes(self)
+    scopes.visualOnly = self.selection[1] == "a"
+    return scopes
+end
+function app:canvasHits(...)
+    local hits, whole, eligible = compositeHits(self, ...)
+    table.remove(hits, 1) -- The native list reported only an inner detail, never the wrapper.
+    return hits, whole, eligible
+end
+function app:capability(key, operation)
+    return {supported = key ~= "whole" or operation ~= "move", reason = "The layout owns the slot."}
+end
+local startVisualGesture = app.beginGesture
+function app:beginGesture(label, ...) self.visualHistory = label; return startVisualGesture(self, ...) end
+finger = pointer("touch", 25, 25)
+ui.canvas.InputBegan:Fire(finger)
+finger.Position = {X = 42, Y = 38}
+uis.InputChanged:Fire(finger)
+uis.InputEnded:Fire(finger)
+check(app.selection[1] == "a" and app.rects.a.x == 17 and app.rects.whole.x == 0 and app.visualHistory == "Move visual contents",
+    "explicit visual-only scope moves its wrapper across a native hit missing the wrapper itself")
+finger = pointer("touch", 25, 25)
+ui.canvas.InputBegan:Fire(finger)
+uis.InputEnded:Fire(finger)
+check(app.selection[1] == "whole" and app.starts == 1, "ordinary tapping still exits visual-only scope without transforming")
+controller:destroy()
+
+app, ui, uis, controller = setup()
+local originalSnap = Geometry.snap
+local snapCount = 0
+Geometry.snap = function(...)
+    snapCount = snapCount + 1
+    return originalSnap(...)
+end
+finger = pointer("touch", 20, 20)
+ui.canvas.InputBegan:Fire(finger)
+finger.Position = {X = 32, Y = 40}
+uis.InputChanged:Fire(finger)
+uis.InputChanged:Fire(finger)
+uis.InputEnded:Fire(finger)
+Geometry.snap = originalSnap
+check(snapCount == 1 and app.ends == 1 and app.rects.a.y == 20,
+    "duplicate pointer coordinates skip guide scans without delaying the real drag update")
+controller:destroy()
+
+app, ui, uis, controller = setup()
+local originalScale = Geometry.scale
+local scaleCount = 0
+Geometry.scale = function(...)
+    scaleCount = scaleCount + 1
+    return originalScale(...)
+end
+finger, second = pointer("touch", 10, 50), pointer("touch", 90, 50)
+ui.canvas.InputBegan:Fire(finger)
+ui.canvas.InputBegan:Fire(second)
+finger.Position, second.Position = {X = 15, Y = 50}, {X = 85, Y = 50}
+uis.InputChanged:Fire(finger)
+uis.InputChanged:Fire(second)
+uis.InputEnded:Fire(second)
+uis.InputEnded:Fire(finger)
+Geometry.scale = originalScale
+check(scaleCount == 1 and app.ends == 1 and close(app.rects.a.w, 87.5),
+    "duplicate pair samples and release do not repeat pinch geometry work")
+controller:destroy()
+
 app, ui, uis, controller = setup()
 finger = pointer("touch", 375, 510)
 ui.slider.InputBegan:Fire(finger)

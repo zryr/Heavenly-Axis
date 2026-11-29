@@ -26,7 +26,7 @@ The sources use the Lua/Luau common subset. Lua 5.4 test execution is practical 
 | `Appearance`, `TransformOpacity` | Original visual baselines, bounded scope planning, and verified relative-opacity writes and rollbacks |
 | `Transform` | Idempotent property application, root-pruned screen geometry, UDim and UIScale conversion, stabilization and rollback |
 | `UILayout` | Pure responsive placement for the toolbar, Quick Edit and management workspace |
-| `Design`, `Lucide` | Reusable visual roles, corners and borders, plus passive rendering of locally bundled Lucide glyphs |
+| `axium/` | Independently bundled theming, native controls, layout helpers, motion, lifecycle, icons, and toast feedback |
 | `UI` | Native toolbar, contextual inspector and workspace, launcher, selection overlays and dialogs |
 | `Input` | Interaction ownership, touch and mouse lifecycle, pinch, box/multi selection, sliders and floating surfaces |
 | `Onboarding` | Isolated practice targets using the same gesture owner and no saved HUD state |
@@ -51,7 +51,7 @@ Editing calculations use the Core UI safe-area coordinate system. Roblox documen
 
 The layout planner uses the available safe area. A landscape toolbar leaves room for a floating, contextual inspector that can move away from the selection. Portrait places the inspector low and accounts for the software keyboard. The secondary workspace has its own scrollable body. [UI architecture decision](MOBILE_RESCUE.md#ui-architecture-decision)
 
-`Design`, `UILayout`, and `Lucide` can be used by another native Roblox GUI without App state. Use `Design` roles and the shared corner and stroke constructors, `UILayout` for safe panel placement, and `Lucide.mount` for passive icon decorations on labeled actions. Parent ownership tears down icon instances with their action. Input subscriptions belong to the editor or modal that uses them. `tools/build.py` embeds these modules with the application into one script. [Reference design](REFERENCE-DESIGN.md) · [Icon implementation and license](ICON-SYSTEM.md)
+Axium owns reusable presentation and lifecycle primitives. `UILayout` applies its own responsive editor policy, and `Input` owns all editor gestures. Axium motion updates discrete visual state through replaceable channels. A separate editor preference can reduce motion, and native reduced motion applies whenever Roblox exposes it. The production bundle embeds Axium with the editor. The packager also creates an independently usable ModuleScript and a development-only showcase. [Axium API](AXIUM.md) · [Reference design](REFERENCE-DESIGN.md) · [Icon implementation and license](ICON-SYSTEM.md)
 
 ## Transforms and groups
 

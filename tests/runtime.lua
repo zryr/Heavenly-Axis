@@ -620,6 +620,86 @@ flush()
 preciseTransform:destroy()
 UDim2.new = floatUdim
 
+-- A real list-owned slot can have one freely positioned, noninteractive artwork layer.
+local Coordinates = require("Coordinates")
+local abilityRail = create("Frame", "CompositeAbilityRail", screen)
+abilityRail.Position, abilityRail.Size = UDim2.new(0, 300, 0, 370), UDim2.new(0, 340, 0, 80)
+local abilityLayout = create("UIListLayout", "Ability positions", abilityRail)
+abilityLayout.Gap = 8
+local slots, artGroups, artLabels, hitAreas = {}, {}, {}, {}
+for index, caption in ipairs({"Frost", "Wave", "Dash", "Guard"}) do
+    local slot = create("Frame", "Slot" .. index, abilityRail)
+    slot.Size, slot.BackgroundTransparency = UDim2.new(0, 68, 0, 60), 1
+    local visual = create("Frame", "Artwork", slot)
+    visual.Size, visual.BackgroundTransparency = UDim2.new(1, 0, 1, 0), 1
+    local shadow = create("Frame", "Shadow", visual)
+    shadow.Size, shadow.BackgroundTransparency = UDim2.new(1, 0, 1, 0), 0.65
+    local art = create("ImageLabel", "Image", visual)
+    art.Size = UDim2.new(1, -8, 0, 36)
+    art.Image, art.ImageTransparency, art.BackgroundTransparency = "rbxassetid://8", 0, 1
+    local label = create("TextLabel", "Name", visual)
+    label.Position, label.Size = UDim2.new(0, 0, 0, 36), UDim2.new(1, 0, 0, 20)
+    label.Text, label.TextTransparency, label.BackgroundTransparency = caption, 0, 1
+    local cooldown = create("Frame", "Cooldown", visual)
+    cooldown.Size, cooldown.BackgroundTransparency, cooldown.Visible = UDim2.new(1, 0, 1, 0), 0.5, false
+    local hit = create("ImageButton", "Touch target", slot)
+    hit.Size, hit.Image, hit.BackgroundTransparency = UDim2.new(1, 0, 1, 0), "", 1
+    slots[index], artGroups[index], artLabels[index], hitAreas[index] = slot, visual, label, hit
+end
+flush()
+local abilityKey, artworkKey = key(slots[2]), key(artGroups[2])
+local route = discovery:abilityMovement(abilityKey)
+check(route.visual and route.visual.key == artworkKey and route.controller == abilityLayout and route.touch == "unverified",
+    "A composed ability offers an explicit, exact noninteractive artwork movement route")
+check(discovery:abilityMovement(abilityKey) == route, "Repeated inspector reads reuse the existing bounded investigation")
+local slotRect, artworkRect = Coordinates.rect(slots[2]), Coordinates.rect(artGroups[2])
+local beforeHit, beforePeer = Coordinates.rect(hitAreas[2]), Coordinates.rect(slots[3])
+local attemptedSlot = {x = slotRect.x + 28, y = slotRect.y, w = slotRect.w, h = slotRect.h}
+check(not transform:setRects({abilityKey}, {attemptedSlot}, "move"), "The ordinary whole move never redirects to artwork or moves the bar")
+local artTarget = {x = artworkRect.x + 28, y = artworkRect.y - 12, w = artworkRect.w, h = artworkRect.h}
+local artSuccess
+check(transform:beginTransaction() and transform:setRects({artworkKey}, {artTarget}, "move"), "The chosen artwork layer accepts its own move")
+transform:endTransaction(function(success) artSuccess = success end)
+flush()
+check(artSuccess and Util.equal(Coordinates.rect(artGroups[2]), artTarget), "Artwork movement is verified in screen coordinates")
+check(Util.equal(Coordinates.rect(slots[2]), slotRect) and Util.equal(Coordinates.rect(slots[3]), beforePeer)
+    and Util.equal(Coordinates.rect(hitAreas[2]), beforeHit) and artGroups[2].Parent == slots[2] and abilityLayout.Parent == abilityRail,
+    "The original slot, other abilities, separate hit surface, controller, and ancestry stay put")
+local artSaved = transform:capture()[artworkKey]
+check(artSaved and not transform:capture()[abilityKey], "Only the exact artwork identity owns the saved movement")
+check(transform:restore({artworkKey}) == 1 and transform:apply({[artworkKey] = artSaved}) == 1, "Artwork movement survives restore and saved replay")
+flush()
+check(Util.equal(Coordinates.rect(artGroups[2]), artTarget) and Util.equal(Coordinates.rect(hitAreas[2]), beforeHit),
+    "Replay restores artwork position without moving the modeled hit surface")
+slots[2].ClipsDescendants = true
+route = discovery:abilityMovement(abilityKey, true)
+check(not route.visual and route.visualReason:find("clip", 1, true), "A clipping ancestor prevents promising independent visual movement")
+slots[2].ClipsDescendants = false
+artLabels[2].Parent = slots[2]
+flush()
+route = discovery:abilityMovement(abilityKey, true)
+check(route and not route.visual and route.visualReason:find("split", 1, true), "Painted sibling layers cannot be moved together through one child")
+artLabels[2].Parent, hitAreas[2].Parent = artGroups[2], artGroups[2]
+flush()
+route = discovery:abilityMovement(abilityKey, true)
+check(route and not route.visual and route.visualReason:find("interactive", 1, true), "A child containing a detected touch surface is not offered as artwork-only")
+hitAreas[2].Parent = slots[2]
+flush()
+artGroups[2].frozenPosition = {X = artTarget.x, Y = artTarget.y}
+check(transform:beginTransaction() and transform:setRects({artworkKey}, {{x = artTarget.x + 18, y = artTarget.y,
+    w = artTarget.w, h = artTarget.h}}, "move"), "A trial move can write an unowned Position before its geometry is verified")
+local rejected
+transform:endTransaction(function(success) rejected = success end)
+flush()
+flush()
+local failure = discovery:get(artworkKey).lastFailure
+check(rejected == false and failure.kind == "geometry" and failure.fields.position and failure.requested.x == artTarget.x + 18
+    and failure.actual.x == artTarget.x, "A geometry rejection records both requested and rendered coordinates")
+check(Util.equal(transform:capture()[artworkKey], artSaved) and artGroups[2].Position.X.Offset == artSaved.position.xo,
+    "A rejected artwork change restores the last verified state and portable geometry")
+check(not discovery:abilityMovement(abilityKey).visual, "A verified position mismatch withdraws the optional artwork route")
+artGroups[2].frozenPosition = nil
+
 local connections = {}
 for _, connection in ipairs(discovery.connections) do connections[#connections + 1] = connection end
 for _, list in pairs(discovery.objectConnections) do for _, connection in ipairs(list) do connections[#connections + 1] = connection end end

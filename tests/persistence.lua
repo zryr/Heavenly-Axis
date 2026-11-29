@@ -486,6 +486,8 @@ local function checkEditorPreferences()
         "a Smart Selection preference is saved and verified independently")
     check(editor:setPreference("skipTransparent", false) and editor:setPreference("onboardingCompleted", true),
         "filtering and finishing onboarding use the editor document")
+    check(editor:setPreference("reducedMotion", true) and EditorPreferences.new(oldStorage, context).data.reducedMotion,
+        "reduced motion persists independently of the current HUD format")
     local completionWrites = writes
     check(editor:setPreference("onboardingCompleted", true) and writes == completionWrites,
         "replaying completed onboarding is a no-op for persistence")

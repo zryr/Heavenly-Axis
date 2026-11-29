@@ -1,8 +1,8 @@
 # Heavenly Axis
 
-**Roblox HUD & Interface Editor · V3.5.0**
+**Roblox HUD & Interface Editor · V3.6.0**
 
-Heavenly Axis edits compatible, accessible Roblox PlayerGui elements with an Android-first touch interface and PC mouse/keyboard controls. Move and resize controls, work with groups, preview profiles, and recover original layouts. The release is one self-contained script with no required runtime UI library or downloaded code.
+Heavenly Axis edits compatible, accessible Roblox PlayerGui elements with an Android-first touch interface and PC mouse/keyboard controls. Move and resize controls, work with groups, preview profiles, and recover original layouts. The standalone script bundles the editor and its native Axium UI library. [Axium guide](docs/AXIUM.md)
 
 **Original by Syshi. V2 inspired by Danechka.** Repository history is preserved. This repository did not contain a license file; this rewrite does not invent or replace a license.
 
@@ -25,7 +25,7 @@ The legacy [`Source`](Source) path contains the identical generated script. Do n
 3. Use the Quick Edit scope control to switch between **Whole control**, **Individual layer**, and **Entire container** when those choices are available. Long-press to **Select Through** and see overlapping controls, layers, and containers. Use Layers to search and browse branches. Toggle **Multi** to combine separate controls.
 4. Use **Tools** for groups, profiles, advanced X/Y and W/H, settings, diagnostics, and recovery. Tools remembers the last destination, and the canvas keeps your selection. Use the **Quick Edit** action menu for related layers, Select Through, grouping, and restoring the selected control.
 
-**One ability or the whole bar.** Moving a freely positioned ability moves its attached artwork, text, and overlays together. When Roblox layout owns a slot's position, its Move tool explains the restriction. Changing its size may be available depending on the layout. **Entire container** selects the bar for a deliberate move when the bar itself is editable. Separate or ambiguous objects remain available for explicit selection and grouping.
+**One ability or the whole bar.** A freely positioned ability moves with its attached artwork, text, and overlays. When Roblox layout owns a slot's position, its inspector explains the restriction and offers compatible size editing. **Move visual contents** appears when the editor finds an eligible inner artwork container. This moves the artwork and leaves the original ability slot in place. The gameplay tap area may stay in the original slot. **Entire container** lets you deliberately select and move an editable bar. Separate or ambiguous objects remain available for explicit selection and grouping.
 
 Aspect lock preserves proportions. Advanced options show compatibility limits for the selected target. Resizing normally has a 16-unit floor per axis. An authored dimension already below that floor can grow from its original size. The grid starts on and snapping starts off, with alignment guides available in either mode.
 
@@ -175,4 +175,4 @@ Use [`studio/TestHUD.client.lua`](studio/TestHUD.client.lua) for controlled rend
 - `tools/`, `tests/`, `studio/`, `docs/`: deterministic packaging, automated checks, controlled HUD, and verification instructions.
 
 See the [mobile rescue audit](docs/MOBILE_RESCUE.md), [architecture](docs/ARCHITECTURE.md), and [V2 audit](docs/AUDIT.md).
-See the [V3.5.0 release changes](docs/CHANGELOG.md#v350).
+See the [V3.6.0 release changes](docs/CHANGELOG.md#v360), [project knowledge](docs/PROJECT_KNOWLEDGE.md), or [Second Brain handoff](docs/SECOND_BRAIN_HANDOFF.md).

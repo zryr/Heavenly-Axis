@@ -73,6 +73,13 @@ local function selected(app, key)
     return false
 end
 
+local function belongsToLayer(record, layer)
+    local object, ancestor = record and record.object, layer.object
+    if not ancestor then return false end
+    while object and object ~= ancestor do object = object.Parent end
+    return object == ancestor
+end
+
 local function changedRects(before, after)
     for i, rect in ipairs(before) do
         local nextRect = after[i]
@@ -337,6 +344,7 @@ function Input:_freezePinch(gesture, first, second)
     end
     return {
         span = span, denominator = math.max(PINCH_DISTANCE_FLOOR, span), center = midpoint(first, second),
+        x1 = first.x, y1 = first.y, x2 = second.x, y2 = second.y,
         slop = math.max(3, math.min(gesture.threshold, span * .08)),
         minimum = minimum, maximum = sizeInfo and math.max(1, sizeInfo.maximum / sizeInfo.scale) or 4,
         size = size, individual = individual, centerScale = prefs.centerScale == true,
@@ -429,11 +437,12 @@ function Input:_canvasBegin(input)
     local scopes = hits.controlScopes
     local whole = #self.app.selection == 1 and not additive and scopes and scopes.whole
     whole = whole and record and whole.key == record.key and whole or nil
-    local focused, focusedMode
+    local focused, focusedMode, focusedWhole, focusedVisual
     if #self.app.selection == 1 and not additive and self.app.selectionScopes then
         local current = self.app:selectionScopes()
         if current and (current.current == "layer" or current.current == "container") then
             focusedMode, focused = current.current, current[current.current]
+            focusedWhole, focusedVisual = current.whole, current.visualOnly == true
         end
     end
     local selectedDrag, selectedPinch
@@ -448,9 +457,13 @@ function Input:_canvasBegin(input)
             if selectedDrag and selectedPinch then break end
         end
     end
-    -- Some native hit lists contain only the visible child. A deliberately
-    -- selected bar still owns an in-bounds drag of its own controls.
-    if focusedMode == "container" and focused and (not record or scopes and scopes.container and scopes.container.key == focused.key) then
+    -- Native hits can omit enclosing layers. Only an explicit bar or visual
+    -- selection can use its bounds to recover ownership of the same control.
+    local sameContainer = focused and focusedMode == "container"
+        and (not record or scopes and scopes.container and scopes.container.key == focused.key)
+    local sameVisual = focused and focusedVisual and (not record or belongsToLayer(record, focused)
+        or focusedWhole and scopes and scopes.whole and scopes.whole.key == focusedWhole.key)
+    if sameContainer or sameVisual then
         if not selectedDrag and self:_supports(focused, moveOperation)
             and contains(self.app:currentBounds(true, moveOperation), p) then selectedDrag = focused.key end
         if not selectedPinch and self:_supports(focused, resizeOperation)
@@ -471,6 +484,7 @@ function Input:_canvasBegin(input)
     local gesture = self:_claim(input, kind, p)
     gesture.selectionOnly = tool == "rotate" or tool == "opacity"
     gesture.explicitFocus = focused ~= nil
+    gesture.visualOnly = focusedVisual and focused and dragKey == focused.key
     gesture.additive, gesture.record, gesture.dragKey, gesture.pinchKey = additive, record, dragKey, pinchKey
     gesture.moveGap, gesture.resizeGap, gesture.pinchNear = moveGap, resizeGap, pinchNear
     gesture.hits = hits
@@ -530,7 +544,7 @@ function Input:_updateDrag(gesture, p)
     dx, dy = dx + snapped.x - moved.x, dy + snapped.y - moved.y
     local rects = {}
     for i, rect in ipairs(gesture.rects) do rects[i] = Geometry.translate(rect, dx, dy) end
-    self:_apply(gesture, rects, "Move selection")
+    self:_apply(gesture, rects, gesture.visualOnly and "Move visual contents" or "Move selection")
 end
 
 function Input:_updateResize(gesture, p)
@@ -590,9 +604,12 @@ function Input:_updatePinch(gesture)
     -- A Roblox input object already has its current position when either
     -- Changed callback is dispatched. Read the pair together to avoid treating
     -- the intermediate half of a two-finger pan as a scale change.
-    local a, b = Coordinates.point(gesture.primary), Coordinates.point(gesture.secondary)
-    local center, bounds = midpoint(a, b), gesture.bounds
     local pinch = gesture.pinch
+    local first, second = gesture.primary.Position, gesture.secondary.Position
+    if first.X == pinch.x1 and first.Y == pinch.y1 and second.X == pinch.x2 and second.Y == pinch.y2 then return end
+    pinch.x1, pinch.y1, pinch.x2, pinch.y2 = first.X, first.Y, second.X, second.Y
+    local a, b = {x = first.X, y = first.Y}, {x = second.X, y = second.Y}
+    local center, bounds = midpoint(a, b), gesture.bounds
     local spanDelta = distance(a, b) - pinch.span
     if not pinch.active then
         if math.abs(spanDelta) < pinch.slop and distance(pinch.center, center) < gesture.threshold then return end
@@ -647,6 +664,7 @@ function Input:_changed(input)
     if self:_blocked() or (gesture.surface ~= "launcher" and not self.app.editing) then self:cancel(); return end
     if gesture.kind == "pinch" then self:_updatePinch(gesture); return end
     local p = Coordinates.point(input)
+    if p.x == gesture.latest.x and p.y == gesture.latest.y then return end
     gesture.latest = p
     if not gesture.moved and distance(gesture.start, p) >= gesture.threshold then
         gesture.moved = true

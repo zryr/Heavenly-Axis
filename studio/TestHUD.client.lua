@@ -105,23 +105,28 @@ local function makeAbilityScenarios(parent)
         BackgroundTransparency = 1, Visible = abilityPage == 1}, region)
     local secondPage = make("Frame", {Name = "FlexAndGrid", Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1, Visible = abilityPage == 2}, region)
-    local function decorate(control, index)
-        control.BackgroundColor3 = Color3.fromRGB(23, 54, 67)
-        make("UIStroke", {ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = cyan, Thickness = 1, Transparency = 0.36}, control)
+    local function decorate(control, index, split)
         local visuals = make("Frame", {Name = "Visuals", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Active = false}, control)
+        rounded(make("Frame", {Name = "Shadow", Position = UDim2.fromScale(.06, .09), Size = UDim2.fromScale(.93, .87),
+            BackgroundColor3 = Color3.fromRGB(10, 19, 25), BackgroundTransparency = .25, Active = false}, visuals), 12)
+        local face = rounded(make("Frame", {Name = "Face", Size = UDim2.fromScale(1, .94),
+            BackgroundColor3 = Color3.fromRGB(23, 54, 67), BackgroundTransparency = .08, Active = false, ZIndex = 2}, visuals), 12)
+        make("UIStroke", {ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = cyan, Thickness = 1, Transparency = 0.36}, face)
         local number = label(visuals, "Number", tostring(index), UDim2.fromScale(.04, .04), UDim2.fromScale(.23, .25))
-        number.TextColor3, number.TextScaled, number.Active = cyan, true, false
+        number.TextColor3, number.TextScaled, number.Active, number.ZIndex = cyan, true, false, 3
         local icon = make("ImageLabel", {Name = "Icon", Position = UDim2.fromScale(.29, .19), Size = UDim2.fromScale(.42, .43),
             BackgroundTransparency = 1, Image = "rbxasset://textures/ui/GuiImagePlaceholder.png", ImageTransparency = .18,
             ImageColor3 = cyan, ScaleType = Enum.ScaleType.Fit, Active = false}, visuals)
-        icon.ZIndex = 2
-        local caption = label(visuals, "AbilityName", abilityNames[index], UDim2.fromScale(.10, .71), UDim2.fromScale(.8, .23))
-        caption.TextScaled, caption.Active = true, false
+        icon.ZIndex = 3
+        -- Burst deliberately splits a painted caption outside the visual frame.
+        local caption = label(split and control or visuals, "AbilityName", abilityNames[index], UDim2.fromScale(.10, .71), UDim2.fromScale(.8, .23))
+        caption.TextScaled, caption.Active, caption.ZIndex = true, false, 3
         local cover = make("Frame", {Name = "CooldownOverlay", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-            Active = false, ZIndex = 5}, control)
+            Active = false, ZIndex = 5}, visuals)
         local cooldown = label(cover, "Cooldown", (index == 3 and "2s" or "Ready"), UDim2.fromScale(.55, .03), UDim2.fromScale(.4, .23))
         cooldown.TextScaled, cooldown.TextTransparency, cooldown.Active = true, .15, false
         if index ~= 3 then cooldown.TextColor3 = Color3.fromRGB(169, 198, 206) end
+        return visuals
     end
     local function bar(page, name, title, top, class, props)
         label(page, name .. "Caption", title, UDim2.fromOffset(8, top), UDim2.new(1, -16, 0, 19))
@@ -133,18 +138,17 @@ local function makeAbilityScenarios(parent)
         local buttons = {}
         for index = 1, 4 do
             local function activateAbility() activate(name .. " · " .. abilityNames[index]) end
-            local control
-            if class then
-                control = button(frame, "Ability" .. index, "", UDim2.new(), UDim2.fromOffset(58, 53), activateAbility)
-                control.Active = true
-            else
-                control = rounded(make("Frame", {Name = "Ability" .. index, Position = UDim2.fromScale((index - .5) / 4, .5),
-                    Size = UDim2.fromOffset(58, 53), AnchorPoint = Vector2.new(.5, .5), Active = false}, frame), 12)
-                local hit = button(control, "TapRegion", "", UDim2.new(), UDim2.fromScale(1, 1), activateAbility)
-                hit.BackgroundTransparency, hit.AutoButtonColor, hit.Active = 1, false, true
-            end
-            control.LayoutOrder = index
-            decorate(control, index)
+            local layoutOwned = class ~= nil
+            local control = make("Frame", {Name = "Ability" .. index, Size = UDim2.fromOffset(58, 53),
+                Position = layoutOwned and UDim2.new() or UDim2.fromScale((index - .5) / 4, .5),
+                AnchorPoint = layoutOwned and Vector2.new(0, 0) or Vector2.new(.5, .5),
+                BackgroundTransparency = 1, Active = false, LayoutOrder = index}, frame)
+            local visuals = decorate(control, index, layoutOwned and index == 2)
+            -- Leap and Dash have separate touch areas. Ward deliberately nests
+            -- its button inside the visuals so moving them would also move input.
+            local inputParent = layoutOwned and index == 3 and visuals or control
+            local hit = button(inputParent, "TapRegion", "", UDim2.new(), UDim2.fromScale(1, 1), activateAbility)
+            hit.BackgroundTransparency, hit.AutoButtonColor, hit.Active = 1, false, true
             buttons[index] = control
         end
         make("Frame", {Name = name .. "TransparentCover", Position = frame.Position, Size = frame.Size,
@@ -152,7 +156,7 @@ local function makeAbilityScenarios(parent)
         return buttons
     end
     bar(firstPage, "FreeAbilityBar", "Free · Move, resize, or pinch an ability", 5)
-    local plain = bar(firstPage, "PlainListAbilityBar", "List · Resize an ability or move the bar", 94, "UIListLayout", {
+    local plain = bar(firstPage, "PlainListAbilityBar", "List · Leap can move artwork; its tap stays put", 94, "UIListLayout", {
         FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
         VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder,
         Padding = UDim.new(0, 5),
@@ -438,7 +442,7 @@ adminButton(6, "AbilityScenarios", "Bars", function()
         abilityScenarios.FreeAndList.Visible = abilityPage == 1
         abilityScenarios.FlexAndGrid.Visible = abilityPage == 2
     end
-    status.Text = ({"Ability bars hidden.", "Tap a number or icon. Select Through exposes the layers and bar.",
+    status.Text = ({"Ability bars hidden.", "Free moves the whole slot. List: test Leap, Burst and Ward separately.",
         "Flex and Grid own ability positions. Tap Bars to hide the fixture."})[abilityPage + 1]
 end)
 

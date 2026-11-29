@@ -1,10 +1,9 @@
 -- An isolated practice canvas uses the editor's pointer controller without any real HUD or profile references.
+local Axium = require("axium/Axium")
 local Coordinates = require("Coordinates")
-local Design = require("Design")
 local Geometry = require("Geometry")
 local Input = require("Input")
 local Layout = require("UILayout")
-local Lucide = require("Lucide")
 local Reference = require("ActionReference")
 
 local Onboarding = {}
@@ -16,18 +15,22 @@ end
 
 local panel = lesson("panel", "Make room to edit", "dragPanel", "Drag the sample inspector by its grip. Move it beside Jump so the control stays visible.",
     "The inspector moved. Jump stayed in place.", {"quickEdit"})
-local selectJump = lesson("select", "Tap to select", "select", "Tap practice Jump. Its outline shows which control will change.",
+local selectJump = lesson("select", "Select the whole control", "select", "Tap practice Jump. Its outline shows the whole control, including its label.",
     "Jump is selected. The outline follows the control.")
 local moveJump = lesson("move", "Drag to move", "move", "Drag the selected button to an open spot in the practice area.", "You moved Jump without changing its size.")
 local resizeJump = lesson("resize", "Resize a control", "size", "Start with two fingers on or near Jump. Spread to grow, pinch together to shrink. Lift either finger to finish.",
     "You resized Jump. The Size slider and corner handle work too.")
+local rotateJump = lesson("rotate", "Turn a control", "rotate", "Drag the curved handle around Jump or move the angle slider. The angle steps in Rotate make small changes. Reset returns the original angle.",
+    "You turned Jump around its center.", {"rotate"})
+local fadeJump = lesson("opacity", "Fade a control", "opacity", "Move the Opacity slider. Element only fades the control itself. Include contents also fades supported visuals inside it. Find a fully faded control through Layers.",
+    "You changed the practice control's visible opacity.", {"opacity"})
 local save = lesson("finish", "Save and return to play", "save",
     "Save keeps your edits when storage is available. Done returns to play, and the Axis mark reopens the editor. Help covers separate automatic startup setup.",
     nil, {"save", "done"})
 
 local quick = {
-    lesson("welcome", "Practice editing a control", "launcher", "Try moving and resizing a practice control. Then save and return to gameplay.", nil, {"launcher", "toolbar"}),
-    panel, selectJump, moveJump, resizeJump, save,
+    lesson("welcome", "Practice editing a control", "launcher", "The Axis launcher opens the editor. Try its move, size, rotate, and opacity tools on a practice control, then learn how to save and return to gameplay.", nil, {"launcher", "toolbar"}),
+    panel, selectJump, moveJump, resizeJump, rotateJump, fadeJump, save,
 }
 
 local tour = {
@@ -36,46 +39,45 @@ local tour = {
     {1, lesson("workspace", "Find more in Tools", "tools", "Tools contains Layers, Groups, Profiles, Settings, and Help. Collapse Quick Edit to uncover a control. Canvas takes you back to editing.", nil,
         {"tools", "layers", "groups", "profiles", "settings", "help", "collapse"})},
     {2, selectJump},
-    {2, lesson("layers", "Pick a layer underneath", "selectThrough", "Hold still on Jump, then choose it beneath the overlay. You can also tap Layers.", "You selected Jump through the overlay.", {"selectThrough"})},
+    {2, lesson("layers", "Pick a layer underneath", "selectThrough", "Hold still on Jump and choose it below the overlay. You can also use Layers. Ignore skips a layer during ordinary selection. Lock leaves it visible for inspection and prevents edits.", "You selected Jump through the overlay.", {"selectThrough"})},
     {2, lesson("scope", "Pick an edit scope", "selectionScope", "Pinch a whole ability to resize it. Pick Individual layer for a badge, or Entire container for the bar.",
         "You resized a complete ability and found its separate visual layers and the entire bar.", {"quickEdit", "layers"})},
     {3, moveJump},
     {3, resizeJump},
-    {4, lesson("rotate", "Turn a control", "rotate", "Drag the curved handle around Jump or move the angle slider. The angle steps make small changes. Reset returns the original angle.", "You turned Jump around its center.", {"rotate"})},
-    {4, lesson("opacity", "Fade a control", "opacity", "Adjust Opacity from 0 to 100%. Element only fades the control itself. Include contents also fades supported visuals inside it. Find a fully faded control through Layers.", "You changed the practice control's visible opacity.", {"opacity"})},
+    {4, rotateJump},
+    {4, fadeJump},
     {5, lesson("group", "Group unrelated controls", "quickGroup", "Tap Multi, select Jump and Dash, then tap Quick Group. They can move together even when they belong to different parts of the HUD.", "Grouped. Drag either selected control to move both.", {"groups"})},
     {5, lesson("groupOptions", "Adjust a group or a member", "groups", "Name groups for reuse. Resize the group together or apply the same size change to each member. Groups lets you pick individual members, align, distribute, or ungroup them.", nil, {"groups"})},
     {6, lesson("checkpoints", "Work from a checkpoint", "save", "Save establishes a checkpoint. Undo and Redo step through edits. Done offers Save or Discard if needed. Import and export are in Profiles.", nil, {"save", "undo", "redo", "profiles"})},
     {6, lesson("reset", "Restore original settings", "resetElement", "Reset this practice control. Reset All Changes previews the affected edits. Reset Editor Layout moves only Heavenly Axis panels. Safe Mode suspends saved adjustments and keeps your profiles.", "Practice values restored. Saved profiles were left alone.")},
-    {7, lesson("compatibility", "Move the ability bar", "compatibility", "The containing bar sets each slot. Tap Select entire bar, then drag it to move all abilities together.",
-        "The bar moved. Its abilities stayed in their assigned slots.", {"quickEdit"})},
+    {7, lesson("compatibility", "Managed positions", "compatibility", "Try dragging an ability in the bar. Its assigned slot stays put. Move visual contents to shift its appearance, or Select entire bar to move the layout together.",
+        "You moved an ability's visuals independently and moved the entire bar. Only the bar move carried the original slots.", {"quickEdit"})},
     {7, save},
 }
 
 local chapterNames = {"Editor navigation", "Selection", "Moving and resizing", "Rotation and opacity", "Groups", "Saving and recovery", "Compatibility"}
 
 local layer = 89
+local Design, Lucide = Axium.Theme, Axium.Icon
 local C, F, T = Design.colors, Design.font, Design.text
 local touch = Design.touch.minimum
 local abilityNames = {"Dash", "Guard", "Burst"}
 local abilityIcons = {"move", "shield", "zap"}
 local abilityParts = {"Badge", "Icon", "Label", "Overlay"}
-local scopeNames = {whole = "Whole control", layer = "Individual layer", container = "Entire container"}
+local scopeNames = {whole = "Whole control", layer = "Individual layer", container = "Entire container", visual = "Visuals only"}
 local scopeModes = {"whole", "layer", "container"}
-local managedHelp = "The bar sets where this ability sits. Tap Select entire bar, then drag the bar."
+local managedHelp = "The bar sets where this ability sits. Move visual contents can shift its appearance. Select entire bar to move all the slots."
 local function make(class, props, parent)
-    local object = Instance.new(class)
-    for name, value in pairs(props) do object[name] = value end
+    local object = Axium.make(class, props, parent)
     if object:IsA("GuiObject") then object.Selectable = false end
-    object.Parent = parent
     return object
 end
 
-local function label(parent, name, size, color, bold, z)
-    return make("TextLabel", {Name = name, Text = "", BackgroundTransparency = 1, BorderSizePixel = 0,
+function Onboarding:_label(parent, name, size, color, bold, z)
+    return self.axium:label(parent, {text = "", props = {Name = name, BackgroundTransparency = 1, BorderSizePixel = 0,
         Font = bold and F.strong or F.body, TextSize = size, TextColor3 = color,
-        TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Top, ZIndex = z}, parent)
+        Selectable = false, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top, ZIndex = z}})
 end
 
 local function place(object, rect)
@@ -88,7 +90,7 @@ local function same(first, second)
 end
 
 function Onboarding.new(parent, services, callbacks)
-    return setmetatable({parent = parent, services = services, callbacks = callbacks or {}, connections = {}, progressByMode = {}, active = false}, Onboarding)
+    return setmetatable({parent = parent, services = services, callbacks = callbacks or {}, progressByMode = {}, active = false}, Onboarding)
 end
 
 function Onboarding:_notify()
@@ -118,18 +120,13 @@ function Onboarding:hasProgress(mode)
     return self:_resumeStep(mode == "tour" and "tour" or "quick") ~= nil
 end
 
-function Onboarding:_connect(signal, callback)
-    self.connections[#self.connections + 1] = signal:Connect(callback)
-end
-
 function Onboarding:_button(parent, name, text, primary, callback)
-    local button = make("TextButton", {Name = name, Text = text, BorderSizePixel = 0, TextSize = T.control,
-        TextColor3 = primary and C.ink or C.text, BackgroundColor3 = primary and C.cyan or C.raised,
-        AutoButtonColor = true, TextTruncate = Enum.TextTruncate.AtEnd, Font = F.strong, ZIndex = layer + 4}, parent)
-    Design.round(button)
-    if callback then self:_connect(button.Activated, function()
-        if self.active and (button == self.skip or not self.input or not self.input:isBusy()) then callback() end
-    end) end
+    local button
+    button = self.axium:button(parent, {text = text, variant = primary and "primary" or "secondary", pressFeedback = callback ~= nil,
+        props = {Name = name, Selectable = false, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = layer + 4},
+        onActivated = callback and function()
+            if self.active and (button == self.skip or not self.input or not self.input:isBusy()) then callback() end
+        end or nil})
     return button
 end
 
@@ -139,7 +136,7 @@ function Onboarding:_target(name)
     pcall(function() frame.Interactable = false end)
     Design.round(frame, Design.radius.surface)
     local edge = Design.stroke(frame, C.border, 2, .16)
-    local text = label(frame, "Name", T.body, C.text, true, layer + 4)
+    local text = self:_label(frame, "Name", T.body, C.text, true, layer + 4)
     text.Size, text.Text = UDim2.fromScale(1, 1), name
     text.TextXAlignment, text.TextYAlignment = Enum.TextXAlignment.Center, Enum.TextYAlignment.Center
     return {key = name, object = frame, edge = edge, text = text, editable = true}
@@ -152,11 +149,11 @@ function Onboarding:_abilityPart(key, name, scope, parentKey, depth, color, capt
         ZIndex = layer + depth, Active = false}, parent)
     pcall(function() object.Interactable = false end)
     Design.round(object, scope == "layer" and 5 or Design.radius.control)
-    local edge = Design.stroke(object, C.border, 1.5, scope == "layer" and 1 or .4)
+    local edge = Design.stroke(object, C.border, 1.5, (scope == "layer" or scope == "visual") and 1 or .4)
     local part = {key = key, name = name, scope = scope, parentKey = parentKey, object = object, edge = edge, editable = true}
     self.targets[key] = part
     if caption then
-        local text = label(object, "Caption", T.caption, C.text, true, layer + depth + 1)
+        local text = self:_label(object, "Caption", T.caption, C.text, true, layer + depth + 1)
         text.Text, text.Size, text.TextScaled = caption, UDim2.fromScale(1, 1), true
         text.TextXAlignment, text.TextYAlignment = Enum.TextXAlignment.Center, Enum.TextYAlignment.Center
         text.TextWrapped = false
@@ -171,11 +168,13 @@ function Onboarding:_mountAbilities()
     self:_abilityPart("AbilityBar", "Ability bar", "container", nil, 3, C.raised)
     for index, name in ipairs(abilityNames) do
         local key = "Ability" .. index
+        local visuals = key .. "Visuals"
         self:_abilityPart(key, name, "whole", "AbilityBar", 4, C.control)
-        self:_abilityPart(key .. "Badge", name .. " number", "layer", key, 5, C.ink, tostring(index))
-        self:_abilityPart(key .. "Icon", name .. " icon", "layer", key, 5, nil, nil, abilityIcons[index])
-        self:_abilityPart(key .. "Label", name .. " label", "layer", key, 5, nil, name)
-        self:_abilityPart(key .. "Overlay", name .. " accent", "layer", key, 5, C.cyan)
+        self:_abilityPart(visuals, name, "visual", key, 5)
+        self:_abilityPart(key .. "Badge", name .. " number", "layer", visuals, 6, C.ink, tostring(index))
+        self:_abilityPart(key .. "Icon", name .. " icon", "layer", visuals, 6, nil, nil, abilityIcons[index])
+        self:_abilityPart(key .. "Label", name .. " label", "layer", visuals, 6, nil, name)
+        self:_abilityPart(key .. "Overlay", name .. " accent", "layer", visuals, 6, C.cyan)
         self.targets[key .. "Overlay"].object.BackgroundTransparency = .55
     end
 end
@@ -183,7 +182,7 @@ end
 function Onboarding:_meter(name, caption)
     local slider = self:_button(self.controls, name, "", false)
     slider.Size = UDim2.fromScale(1, 1)
-    local title = label(slider, "Label", T.control, C.text, true, layer + 5)
+    local title = self:_label(slider, "Label", T.control, C.text, true, layer + 5)
     title.Text, title.Position, title.Size = caption, UDim2.fromOffset(10, 15), UDim2.fromOffset(50, 18)
     local track = make("Frame", {Name = "Track", BackgroundColor3 = C.border, BorderSizePixel = 0,
         Position = UDim2.fromOffset(64, 20), Size = UDim2.new(1, -78, 0, 4), ZIndex = layer + 5}, slider)
@@ -198,20 +197,18 @@ function Onboarding:_mount()
     self.shield = make("TextButton", {Name = "PracticeShield", Text = "", Active = true, AutoButtonColor = false,
         BackgroundColor3 = C.scrim, BackgroundTransparency = .31,
         BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = layer}, self.parent)
-    self.coach = make("Frame", {Name = "TutorialCoach", BackgroundColor3 = C.surface, BorderSizePixel = 0,
-        ClipsDescendants = true, ZIndex = layer + 1}, self.shield)
-    Design.round(self.coach, Design.radius.dialog)
-    Design.stroke(self.coach, C.border)
-    self.progress = label(self.coach, "Progress", T.caption, C.cyan, true, layer + 2)
+    self.coach = self.axium:panel(self.shield, {radius = Design.radius.dialog, outline = true,
+        props = {Name = "TutorialCoach", BackgroundColor3 = C.surface, ClipsDescendants = true, ZIndex = layer + 1}})
+    self.progress = self:_label(self.coach, "Progress", T.caption, C.cyan, true, layer + 2)
     self.progress.Position, self.progress.Size = UDim2.fromOffset(14, 12), UDim2.new(1, -28, 0, 16)
-    self.heading = label(self.coach, "Heading", T.title, C.text, true, layer + 2)
+    self.heading = self:_label(self.coach, "Heading", T.title, C.text, true, layer + 2)
     self.heading.Position, self.heading.Size = UDim2.fromOffset(14, 32), UDim2.new(1, -28, 0, 28)
     self.heading.TextWrapped = false
     self.instructions = make("ScrollingFrame", {Name = "Instructions", Position = UDim2.fromOffset(14, 62),
         Size = UDim2.new(1, -28, 1, -120), BackgroundTransparency = 1, BorderSizePixel = 0,
         ScrollBarThickness = 2, CanvasSize = UDim2.new(),
         ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = layer + 2}, self.coach)
-    self.description = label(self.instructions, "Description", T.body, C.subtleText, false, layer + 3)
+    self.description = self:_label(self.instructions, "Description", T.body, C.subtleText, false, layer + 3)
     self.description.TextTruncate = Enum.TextTruncate.None
     self.skip = self:_button(self.coach, "Skip", "Skip", false, function() self:_finish("skipped") end)
     self.skip.Position, self.skip.Size = UDim2.new(0, 14, 1, -53), UDim2.fromOffset(70, touch)
@@ -225,10 +222,9 @@ function Onboarding:_mount()
     self.tour.Position, self.tour.Size = UDim2.new(0, 12, 1, -100), UDim2.new(1, -24, 0, touch)
     self.highlightFrames = {}
 
-    self.pad = make("Frame", {Name = "PracticePad", BackgroundColor3 = C.surface, BorderSizePixel = 0, ZIndex = layer + 1}, self.shield)
-    Design.round(self.pad, Design.radius.dialog)
-    Design.stroke(self.pad, C.border)
-    self.padTitle = label(self.pad, "PracticeLabel", T.control, C.subtleText, true, layer + 2)
+    self.pad = self.axium:panel(self.shield, {radius = Design.radius.dialog, outline = true,
+        props = {Name = "PracticePad", BackgroundColor3 = C.surface, ZIndex = layer + 1}})
+    self.padTitle = self:_label(self.pad, "PracticeLabel", T.control, C.subtleText, true, layer + 2)
     self.padTitle.Position, self.padTitle.Size = UDim2.fromOffset(12, 9), UDim2.new(1, -24, 0, 16)
     self.canvas = make("TextButton", {Name = "PracticeSurface", Text = "", Active = true, AutoButtonColor = false,
         BackgroundColor3 = C.field, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = layer + 2}, self.pad)
@@ -315,11 +311,19 @@ function Onboarding:_mount()
         button.Size = UDim2.new(1 / 3, -4, 1, 0)
         self.selectionScopeButtons[scope] = button
     end
-    self.selectBar = self:_button(self.controls, "PracticeSelectBar", "Select entire bar", false, function()
-        self.scopeMode = "container"
-        self:_select("AbilityBar")
+    self.selectVisuals = self:_button(self.controls, "PracticeVisualContents", "Move visual contents", false, function()
+        self:_toggleVisualPractice()
     end)
-    self.selectBar.Size = UDim2.fromScale(1, 1)
+    self.selectVisuals.Size = UDim2.new(.5, -3, 1, 0)
+    self.selectBar = self:_button(self.controls, "PracticeSelectBar", "Select entire bar", false, function()
+        self.visualPractice, self.scopeMode = nil, "container"
+        self:_select("AbilityBar")
+        self:_drawTools()
+    end)
+    self.selectBar.Position, self.selectBar.Size = UDim2.new(.5, 3, 0, 0), UDim2.new(.5, -3, 1, 0)
+    for _, button in ipairs({self.selectVisuals, self.selectBar}) do
+        button.TextWrapped, button.TextTruncate = true, Enum.TextTruncate.None
+    end
 end
 
 function Onboarding:_describe(text)
@@ -368,7 +372,8 @@ function Onboarding:_drawTools()
         local active = self.scopeMode == scope
         button.BackgroundColor3, button.TextColor3 = active and C.selected or C.raised, active and C.cyan or C.text
     end
-    self.selectBar.Visible = id == "compatibility"
+    self.selectBar.Visible, self.selectVisuals.Visible = id == "compatibility", id == "compatibility"
+    self.selectVisuals.Text = self.visualPractice and "Back to whole" or "Move visual contents"
 end
 
 function Onboarding:_showLayers(hits)
@@ -406,6 +411,18 @@ function Onboarding:_setPracticeScope(scope)
     self:_drawTargets()
 end
 
+function Onboarding:_toggleVisualPractice()
+    if self.visualPractice then
+        local whole = self.targets[self.visualPractice].parentKey
+        self.visualPractice, self.scopeMode = nil, "whole"
+        self:_select(whole)
+    else
+        self.visualPractice, self.scopeMode = (self.managedAbility or "Ability1") .. "Visuals", "visual"
+        self:_select(self.visualPractice)
+    end
+    self:_drawTools()
+end
+
 function Onboarding:_select(key, additive)
     if additive then
         local index = selected(self.app.selection, key)
@@ -417,7 +434,14 @@ function Onboarding:_select(key, additive)
         self.scopeSeen[target.scope] = true
         self:_scopeComplete()
     elseif target and self.lesson.id == "compatibility" and not self.lessonComplete then
-        self:_describe(key == "AbilityBar" and "Drag the bar to an open spot. All abilities will keep their slots." or managedHelp)
+        if target.scope == "whole" then self.managedAbility = key end
+        if target.scope == "container" then
+            self:_describe("Drag the bar to an open spot. Its abilities will keep their positions inside it.")
+        elseif target.scope == "visual" then
+            self:_describe("Drag the outlined visuals. The tap area may stay at the original slot.")
+        else
+            self:_describe(managedHelp)
+        end
     end
     self:_drawTargets()
 end
@@ -431,6 +455,11 @@ function Onboarding:_sizeInfo(rect)
 end
 
 function Onboarding:_abilityHits(x, y)
+    if self.scopeMode == "visual" then
+        local key = self.visualPractice
+        if key and Coordinates.contains(self.rects[key], x, y) then return {self.targets[key]}, self.targets[key] end
+        return {}, false
+    end
     local bar = self.targets.AbilityBar
     local barHit = Coordinates.contains(self.rects.AbilityBar, x, y)
     for index in ipairs(abilityNames) do
@@ -467,7 +496,8 @@ function Onboarding:_drawTargets()
             local active = selected(keys, key)
             target.edge.Color = active and C.cyan or C.border
             if target.scope then
-                target.edge.Transparency = active and 0 or (target.scope == "layer" and 1 or .4)
+                local component = target.scope == "layer" or target.scope == "visual"
+                target.edge.Transparency = active and 0 or (component and 1 or .4)
                 if target.iconScale then target.iconScale.Scale = math.max(.55, math.min(1.65, math.min(rect.w, rect.h) / 22)) end
             else
                 target.object.Rotation = key == "Jump" and self.angle or 0
@@ -558,7 +588,7 @@ function Onboarding:_createInput()
     function app.discovery:get(key) return owner.targets[key] or (key == "Overlay" and owner.overlayRecord or nil) end
     function app.discovery:list() return {owner.targets.Jump, owner.targets.Move} end
     function app:capability(key)
-        local managed = owner.lesson.id == "compatibility" and key ~= "AbilityBar"
+        local managed = owner.lesson.id == "compatibility" and key ~= "AbilityBar" and key ~= owner.visualPractice
         local record = self.discovery:get(key)
         return {supported = not managed and record and record.editable == true, reason = managed and managedHelp or nil}
     end
@@ -634,8 +664,19 @@ function Onboarding:_createInput()
                 owner.scopeResized = true
                 owner:_scopeComplete()
             end
-        elseif owner.lesson.id == "compatibility" and not same(state.rects.AbilityBar, owner.rects.AbilityBar) then
-            owner:_completeLesson()
+        elseif owner.lesson.id == "compatibility" then
+            local movedBar = not same(state.rects.AbilityBar, owner.rects.AbilityBar)
+            local key = owner.visualPractice
+            local movedVisuals = key and not same(state.rects[key], owner.rects[key])
+            owner.practiceBarMoved = owner.practiceBarMoved or movedBar
+            owner.practiceVisualsMoved = owner.practiceVisualsMoved or movedVisuals
+            if owner.practiceBarMoved and owner.practiceVisualsMoved then
+                owner:_completeLesson()
+            elseif movedVisuals then
+                owner:_describe("Only the visuals moved. The original slot stayed in place. Try Select entire bar next.")
+            elseif movedBar then
+                owner:_describe("The bar carried all the slots. Try Move visual contents to shift one ability's appearance.")
+            end
         end
     end
 
@@ -784,6 +825,7 @@ function Onboarding:_relocateAbilities(oldCanvas)
         local badgeH = math.min(16, card.h * .30)
         local iconSize = math.min(23, card.h * .40)
         result[key] = card
+        result[key .. "Visuals"] = {x = card.x, y = card.y, w = card.w, h = card.h}
         result[key .. "Badge"] = {x = card.x + 4, y = card.y + 4, w = 19, h = badgeH}
         result[key .. "Icon"] = {x = card.x + (card.w - iconSize) * .55, y = card.y + card.h * .25, w = iconSize, h = iconSize}
         result[key .. "Label"] = {x = card.x + 5, y = card.y + card.h - 17, w = card.w - 10, h = 14}
@@ -858,12 +900,15 @@ function Onboarding:_go(step)
     self.app.openSelectThrough = lesson.id == "layers" and function(_, hits) return self:_showLayers(hits) end or nil
     self.angle, self.opacity = lesson.id == "reset" and 28 or 0, lesson.id == "reset" and 55 or 100
     self.scopeMode, self.scopeSeen, self.scopeResized = "whole", {}, false
+    self.visualPractice, self.managedAbility, self.practiceBarMoved, self.practiceVisualsMoved = nil, nil, false, false
     self.practiceUI.opacityScope, self.scopeButton.Text = "element", "Element only"
     self.sampleRect, self.sampleStart, self.practiceAvailable = nil, nil, nil
     local hasSelection = lesson.id == "move" or lesson.id == "resize" or lesson.id == "rotate" or lesson.id == "opacity" or lesson.id == "reset"
     self.app.selection = hasSelection and {"Jump"} or {}
     self:_layout()
     self:_relocate()
+    self.coach.BackgroundTransparency = .28
+    self.motion:play(self.coach, "coachmark", {BackgroundTransparency = 0}, {duration = .18})
     self:_notify()
 end
 
@@ -874,6 +919,8 @@ function Onboarding:start(mode, resume)
     local step = resume and self:_resumeStep(self.mode) or 1
     self.active, self.rects = true, {}
     self.descriptionWidth, self.measuredDescriptionWidth, self.measuredDescription = nil, nil, nil
+    self.axium = Axium.new({services = self.services, motion = self.callbacks.motion})
+    self.motion = self.callbacks.motion or self.axium.motion
     self:_mount()
     self:_createInput()
     self:_go(step or 1)
@@ -897,12 +944,13 @@ function Onboarding:close(outcome)
     self.progressByMode[mode] = progress or false
     self.active = false
     self.input:destroy()
-    for _, connection in ipairs(self.connections) do connection:Disconnect() end
-    self.connections = {}
+    self.motion:cancel(self.coach, "coachmark")
+    self.axium:destroy()
     self.shield:Destroy()
+    self.axium, self.motion = nil, nil
     self.input, self.app, self.practiceUI, self.shield, self.coachRect, self.padRect, self.canvasRect = nil, nil, nil, nil, nil, nil, nil
     self.before, self.rects, self.highlightRects, self.highlightFrames = nil, nil, nil, nil
-    self.lessonIcon, self.targets, self.selectionScopeButtons, self.selectBar, self.padTitle = nil, nil, nil, nil, nil
+    self.lessonIcon, self.targets, self.selectionScopeButtons, self.selectBar, self.selectVisuals, self.padTitle = nil, nil, nil, nil, nil, nil
     self:_notify()
     if self.callbacks.saveProgress then self.callbacks.saveProgress(mode, progress) end
 end

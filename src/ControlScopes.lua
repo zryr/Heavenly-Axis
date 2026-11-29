@@ -6,6 +6,7 @@ local SmartLayers = require("SmartLayers")
 local ControlScopes = {}
 local EMPTY = {}
 local MAX_LEVELS, MAX_PARTS, MAX_PEERS = 6, 12, 12
+local MAX_VISUAL_LAYERS = 48
 local generic = {frame = true, imagebutton = true, textbutton = true, canvasgroup = true, slot = true,
     ability = true, skill = true, button = true, hotkey = true, action = true, control = true, item = true, tile = true}
 local statusText = {ready = true, locked = true, selected = true, cooldown = true, disabled = true, loading = true}
@@ -204,6 +205,100 @@ function ControlScopes.layers(discovery, root)
             if inspected >= 24 then return result end
         end
     end
+    return result
+end
+
+local function ownsInput(record)
+    local object = record.object
+    return record.interactive or object.Active == true or object.ClassName == "ScrollingFrame"
+end
+
+local function clippingAncestor(discovery, record)
+    local ancestor = record.object.Parent
+    while ancestor and ancestor ~= record.screen do
+        if discovery.byObject[ancestor] and (ancestor.ClipsDescendants or ancestor.ClassName == "CanvasGroup"
+            or ancestor.ClassName == "ScrollingFrame") then return true end
+        ancestor = ancestor.Parent
+    end
+    return false
+end
+
+function ControlScopes.abilityMovement(discovery, whole)
+    if not whole then return nil end
+    local result = {whole = whole, touch = "unverified", controller = whole.layoutController}
+    local capabilities = whole.capabilities or EMPTY
+    if capabilities.move and capabilities.move.supported then return result end
+    result.reason = capabilities.move and capabilities.move.reason or "This control cannot move independently."
+    if not result.controller or not whole.managedProperties or not whole.managedProperties.position then return result end
+    result.reason = "The bar sets this ability's position."
+    if whole.descriptor.ambiguous then
+        result.visualReason = "The ability does not have a unique layer identity."
+        return result
+    end
+    if whole.locked then
+        result.visualReason = "Unlock this ability to adjust its artwork."
+        return result
+    end
+
+    local nodes, cursor, inspected = {{record = whole}}, 1, 1
+    while nodes[cursor] do
+        local node = nodes[cursor]
+        node.paint = (node.record.originalOpacityPaint or discovery:_painted(node.record)) and 1 or 0
+        node.input = ownsInput(node.record)
+        node.locked = node.record.locked
+        for _, key in ipairs(node.record.childKeys or EMPTY) do
+            inspected = inspected + 1
+            local record = discovery:get(key)
+            if record then nodes[#nodes + 1] = {record = record, parent = node} end
+            if inspected > MAX_VISUAL_LAYERS then
+                result.visualReason = "The ability contains too many layers to verify as one visual group."
+                return result
+            end
+        end
+        cursor = cursor + 1
+    end
+    local root = nodes[1]
+    if root.paint > 0 then
+        result.visualReason = "The slot itself paints part of the ability. An internal layer cannot move it all."
+        return result
+    end
+    for index = #nodes, 2, -1 do
+        local node = nodes[index]
+        node.parent.paint = node.parent.paint + node.paint
+        node.parent.input = node.parent.input or node.input
+        node.parent.locked = node.parent.locked or node.locked
+    end
+    if root.paint == 0 then
+        result.visualReason = "No supported ability artwork was found."
+        return result
+    end
+
+    for index = 2, #nodes do
+        local node, record = nodes[index], nodes[index].record
+        local class = record.object.ClassName
+        local container = class == "Frame" or class == "ImageLabel" or class == "CanvasGroup"
+        if container and #(record.childKeys or EMPTY) > 0 and node.paint == root.paint then
+            discovery:_classify(record)
+            local move = record.capabilities and record.capabilities.move
+            local bounds = Coordinates.rect(record.object)
+            if node.input then result.visualReason = "The artwork shares its container with an interactive control."
+            elseif clippingAncestor(discovery, record) then result.visualReason = "The ability's parent would clip the moved artwork."
+            elseif record.descriptor.ambiguous or node.locked or record.ignored then
+                result.visualReason = "The artwork layer is ambiguous, locked, or ignored."
+            elseif not move or not move.supported or move.experimental then
+                result.visualReason = "The game controls the artwork layer's position."
+            elseif record.lastFailure and record.lastFailure.kind == "geometry" and record.lastFailure.fields
+                and record.lastFailure.fields.position then
+                result.visualReason = "The artwork did not move as requested during the last verified adjustment."
+            elseif bounds and bounds.w > 0 and bounds.h > 0 and discovery:_visible(record, bounds) then
+                result.visual = record
+                result.visualReason = nil
+                result.visualNote = "Visual contents only. The game's touch target may remain in the original slot."
+                return result
+            end
+        end
+    end
+    result.visualReason = result.visualReason or "The ability's artwork is split across separate layers."
     return result
 end
 

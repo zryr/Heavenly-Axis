@@ -10,7 +10,7 @@ local icons = {
     launcher = "move", toolbar = "grip", quickEdit = "sliders-horizontal", tools = "wrench", canvas = "panel-top-close",
     dragPanel = "grip", collapse = "chevron-left", help = "circle-help", select = "mouse-pointer-2", layers = "layers",
     selectThrough = "eye", selectionScope = "layers", wholeControl = "mouse-pointer-2", individualLayer = "layers",
-    entireContainer = "group", ignore = "eye-off", move = "move", size = "scaling", rotate = "rotate-cw", opacity = "droplet",
+    entireContainer = "group", visualContents = "layers", ignore = "eye-off", move = "move", size = "scaling", rotate = "rotate-cw", opacity = "droplet",
     groups = "group", quickGroup = "group", save = "save", done = "check", undo = "undo", redo = "redo",
     resetElement = "rotate-ccw", resetAll = "rotate-ccw", compatibility = "info", diagnostics = "info",
 }
@@ -33,7 +33,7 @@ Reference.sections = {
     }},
     {title = "Selection and Layers", icon = "layers", items = {
         action("select", "Select a control", "Tap a control on the canvas. The outline shows what will move or resize.", selection),
-        action("selectionScope", "Change selection scope", "Use the scope button in Quick Edit to choose Whole control, Individual layer, or Entire container.", selection,
+        action("selectionScope", "Change selection scope", "Tap the scope button in Quick Edit to reveal Whole control, Individual layer, and Entire container.", selection,
             "If something overlaps, open Select Through and choose from Controls, Containers, or Individual layers."),
         action("wholeControl", "Whole control", "Choose Whole control to select an ability as one button. Its outline includes the badge, icon, and label.", selection,
             "Move the whole button to keep its visual layers together, when its layout permits movement."),
@@ -41,6 +41,8 @@ Reference.sections = {
             "The smaller outline marks the only visual layer your edit will target."),
         action("entireContainer", "Entire container", "Choose Entire container to target an ability bar or parent. For a layout-managed button, use Select entire bar or Select container when offered.", selection,
             "Moving a supported container keeps its controls in their assigned positions inside it."),
+        action("visualContents", "Move visual contents", "When Quick Edit offers Move visual contents, choose it and drag the outlined visuals. Use Back to whole to reselect the full control.", draft,
+            "The functional tap area may stay at the original slot. An independent visuals move is available only when the control has a supported interior that can move."),
         action("clearSelection", "Clear selection", "Tap empty canvas or choose Clear selection in Layer actions. On PC you can press Escape.", selection),
         action("layers", "Layers", "Use search to find a control or open a parent's children. Return to Canvas when ready.", selection, "Layers can locate editable controls that are difficult to tap, including fully faded controls."),
         action("smartSelection", "Smart Selection", "Keep Smart Selection on to prefer visible, useful controls when several overlap.", editor),
@@ -62,7 +64,8 @@ Reference.sections = {
         action("opacityContents", "Contents opacity", "Choose Include contents to fade supported visuals within the selected container.", draft, "Original differences between the image, text, and backgrounds stay intact. Unsupported visuals are explained inline."),
         action("grid", "Grid and alignment guides", "Use the grid and guides as position references while editing.", editor, "Guides do not move controls unless snapping is enabled."),
         action("snap", "Snapping", "Enable snapping in Settings to align to the grid or nearby guides during movement.", editor),
-        action("compatibility", "Why a tool is unavailable", "Read the explanation beside the disabled action. Open its containing bar or advanced details for supported alternatives.", editor, "Managed layouts and other constraints can control position or size even when a visual change remains available."),
+        action("compatibility", "Why a tool is unavailable", "Read the explanation beside the disabled action. Try the supported choice shown there, such as Move visual contents or Select entire bar.", editor,
+            "A bar can manage one ability's position while its resize, rotation, opacity, or visible contents remain independently adjustable."),
     }},
     {title = "Groups", icon = "group", items = {
         action("groups", "Groups", "Open Groups to return to a named set of controls or manage its members.", selection),

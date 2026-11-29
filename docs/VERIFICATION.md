@@ -1,4 +1,32 @@
-# V3.5.0 verification
+# V3.6.0 verification
+
+## Recording and supported ability edits
+
+The supplied 124.7-second recording shows Frost Burst selected as a whole ability at 130% and 78 × 78. Around 0:43, Heavenly Axis identifies `UIListLayout` as the owner of its position. Around 0:49, the visual picker lists Cooldown, Number, Tool Name, Shadow, and Selector. Later frames show detached text and numbers beside the still-positioned slot. Around 1:22, the rollback appears with Change Frame selected. Around 1:43, the editor selects Ice Javelin and shows its layout restriction. The recording establishes these visible states. Its accessible instance tree, live transform results beyond the sampled screens, and functional gameplay hit regions remain unverified.
+
+The Studio fixtures exercise independently movable controls, simple list resizing, flex and grid restrictions, and an alternative that moves one existing noninteractive artwork wrapper within a layout-managed ability. The alternative requires one eligible wrapper containing all supported painted contents. It refuses split artwork, interactive descendants, clipped paths, ambiguous identity and prior geometry failures. The bundled workflow moves the artwork, checks the modeled slot and hit rectangle, then saves and restores onto recreated objects. Separate coverage forces a geometry mismatch and verifies rollback, requested and observed bounds, and release of touch and scrolling. [Device and fixture procedure](TESTING.md)
+
+## Executed checks
+
+| Verification | Result |
+| --- | --- |
+| Full Lua 5.4 regression | 14 suites, 1,611 assertions, 41 syntax checks, zero failures. |
+| Luau 0.728 | Compiled 56 maintained files and release paths. |
+| Deterministic packaging | Both editor artifacts match at 698,525 bytes. The independent Axium ModuleScript and showcase LocalScript also reproduce. |
+| Lucide source check | All 75 glyphs regenerate from the pinned inputs. |
+| Showcase smoke test | Mock cold load and activation of dialog, toast and tabs at 640 × 360, 393 × 852, and 1280 × 720. |
+
+The 110 bundled checks include first-drag scope, artwork movement, managed resize, pinch, Save, reopen, recreation, and reset. The 175 UI checks cover scope selection, touch targets, scroll, dynamic glyph loading, and feedback. Axium tests cover custom themes, passive icons, disabled activation, focused edits, controlled sliders, toggles, segments, dialogs, reduced motion, interruption, and teardown.
+
+## Performance and visual evidence
+
+`python3 tools/benchmark_input.py` compares V3.5.0 and V3.6.0 with 5,120 events per gesture type, including repeated coordinates, with 64 alignment candidates. The numbers are medians of three Lua 5.4 runs. Drag went from 0.210 to 0.095 ms per event and 5,120 to 2,560 alignment passes. Pinch went from 0.0061 to 0.0031 ms per event and 5,152 to 2,560 scale passes. Changed coordinates still update immediately.
+
+In a separate 32-control, 640 × 360 mock, V3.6 uses 1,335 GUI descendants while idle and 2,359 with Layers open. V3.5 used 1,138 and 1,886 respectively. Deferring workspace and edit-scope icons reduced the V3.6 idle count by 336 from the eager build. Idle connections fell from 285 to 282. Eight workspace reopen cycles held object and connection counts steady after the first mount. Destroy left zero connections. These are structural and Lua timing measurements. Native memory, frame timing, and reduced-motion frame cost remain unmeasured.
+
+The layout review executed the generated editor and showcase in shared Roblox API mocks. It checked compact landscape, wide-short landscape, portrait, tablet, and desktop. The review covered the toolbar, inline scopes, Layers, Groups, Profiles, Settings, direct edit tools, artwork movement, reset, and onboarding. The independent showcase also exercised scrolling, theme, dialogs, and confirmation feedback. Native text metrics, composited opacity pixels, physical Android gesture dispatch, and live Heroes Battlegrounds behavior remain **Not Tested**. [Editor visual evidence](visual-qa-v3.6.png) · [Workspace screens](visual-qa-workspace-v3.6.png) · [Axium showcase evidence](axium-showcase.png)
+
+## V3.5.0 baseline
 
 The recording described in the request was unavailable in the workspace. The reported HotBar, Number, and Backpack selections informed the representative fixture. Those observations provide no exact live hierarchy. Roblox Studio, native touch, and Heroes Battlegrounds remained unavailable on the Linux test host.
 

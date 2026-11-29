@@ -34,7 +34,7 @@ def main() -> int:
             failures += 1
             print(f"Failed: {suite.relative_to(ROOT)}\n{exc}", file=sys.stderr, flush=True)
     lua = LuaRuntime(unpack_returned_tuples=True)
-    syntax_files = sorted((ROOT / "src").glob("*.lua")) + sorted((ROOT / "studio").glob("*.lua"))
+    syntax_files = sorted((ROOT / "src").rglob("*.lua")) + sorted((ROOT / "studio").glob("*.lua"))
     syntax_files += [p for p in (ROOT / "Source", ROOT / "dist/HeavenlyAxis.lua") if p.exists()]
     compile_lua = lua.eval("function(source, name) local fn, err = load(source, name); if not fn then error(err) end end")
     for path in syntax_files:

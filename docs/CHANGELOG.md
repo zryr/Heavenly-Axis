@@ -1,5 +1,12 @@
 # Release changes
 
+## V3.6.0
+
+- Added Axium 0.1.0 as a reusable native Roblox UI library. The editor uses its scoped controls, Lucide icons, theme, and interruptible motion. Reduced motion is available in Settings. Separate library and development showcase builds use the same packager.
+- Quick Edit now switches between Whole control, Individual layer, and Entire container inline. It offers an explicit artwork-only move for compatible managed controls. The original ability slot stays in place, and gameplay input behavior remains unverified.
+- Duplicate pointer samples skip repeated alignment and pinch calculations. Compatibility reports now include the relevant geometry where verification rolls an edit back.
+- Quick Start practices rotation and opacity. The Guided Tour separates moving artwork from moving a layout-managed bar. Added a durable project knowledge guide and local Codex handoff.
+
 ## V3.5.0
 
 - Smart Selection prefers a single complete control even when its movement is layout-managed. Quick Edit and Select Through let you inspect the individual layer, return to the whole control, or deliberately select its containing bar.

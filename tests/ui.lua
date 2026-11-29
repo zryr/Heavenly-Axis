@@ -82,6 +82,8 @@ check(ui.gui.Name == "HeavenlyAxis" and ui.gui.ResetOnSpawn == false and ui.gui.
     "persistent editor requests a full-coordinate overlay")
 check(not ui.visible and not ui.canvas.Visible and ui.launcher.Visible, "editor starts closed with only the launcher")
 check(listCalls == 0, "closed editor does not build hidden browsing lists")
+check(not ui.buttonIcons[ui.workspaceActions] and not ui.buttonIcons[ui.scopeButtons.whole],
+    "cold canvas defers hidden workspace and scope glyphs")
 ui:setVisible(true)
 check(ui.visible and ui.canvas.Visible and ui.toolbar.Visible and not ui.panel.Visible and not ui.workspace.Visible,
     "opening shows the canvas toolbar before a selection")
@@ -391,14 +393,17 @@ view.X, view.Y = formerX, formerY
 app.capabilitiesForSelection = nil
 ui:selectionChanged(); ui:layout()
 ui.quickScopeButton.Activated:Fire()
-check(buttonByText(ui.modalGui, "Whole control") and buttonByText(ui.modalGui, "Entire container"), "scope menu distinguishes the control and container")
-buttonByText(ui.modalGui, "Individual layer").Activated:Fire()
+check(ui.scopeRail.Visible and ui.scopeButtons.whole.Text == "Whole control" and ui.scopeButtons.container.Text == "Entire bar"
+    and not ui.modalOpen, "inline scope choices distinguish the control and container")
+check(ui.buttonIcons[ui.scopeButtons.whole] and ui.buttonIcons[ui.workspaceActions],
+    "opening each view mounts its deferred Axium glyphs")
+ui.scopeButtons.layer.Activated:Fire()
 check(ui.dialogHeading.Text == "Choose an individual layer" and ui.pickerRows[1].record.key == glyph.key,
     "selecting an individual scope can choose among visible descendants")
 ui.pickerRows[1].button.Activated:Fire()
 check(app.selection[1] == glyph.key and ui.quickScopeButton.Text == "Layer", "explicit layer choice updates the scope label and selection")
 ui.quickScopeButton.Activated:Fire()
-buttonByText(ui.modalGui, "Entire container").Activated:Fire()
+ui.scopeButtons.container.Activated:Fire()
 check(app.selection[1] == bar.key and ui.quickScopeButton.Text == "Container", "container scope stays within the same editing inspector")
 record2.visibility = "hidden"
 bar.visibility = "visible"

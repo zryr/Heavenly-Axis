@@ -137,6 +137,10 @@ release(second)
 release(finger)
 check(session.rects.Jump.w < width, "pinch also adjusts the isolated practice target")
 advance()
+check(session.lesson.id == "rotate" and session.rotationHandle.gui.Visible, "Quick Start demonstrates rotation after resize")
+advance()
+check(session.lesson.id == "opacity" and session.opacitySlider.Visible, "Quick Start demonstrates opacity before finishing")
+advance()
 check(session.lesson.id == "finish" and session.tour.Visible and session.description.Text:find("startup", 1, true),
     "Quick Start explains saving, Done and separate startup, then offers the guided tour")
 session.tour.Activated:Fire()
@@ -160,7 +164,8 @@ check(session.lesson.id == "scope" and session.selectionScopeButtons.whole.Visib
 check(session.rects.Ability1Badge and session.rects.Ability1Icon and session.rects.Ability1Label and session.rects.Ability1Overlay
     and session.rects.Ability2 and session.rects.Ability3 and session.rects.AbilityBar,
     "practice renders three original composite controls with each visual piece represented")
-check(session.targets.Ability1Icon.object.Parent == session.targets.Ability1.object
+check(session.targets.Ability1Icon.object.Parent == session.targets.Ability1Visuals.object
+    and session.targets.Ability1Visuals.object.Parent == session.targets.Ability1.object
     and session.targets.Ability1.object.Parent == session.targets.AbilityBar.object,
     "the practice visual belongs to its complete ability, which belongs to the bar")
 release(touchTarget("Ability1Badge"))
@@ -235,15 +240,24 @@ check(session.lesson.id == "reset" and session.resetButton.Visible and session.a
 session.resetButton.Activated:Fire()
 check(session.angle == 0 and session.opacity == 100 and session.lessonComplete, "Reset restores the practice geometry and visual defaults")
 advance()
-check(session.lesson.id == "compatibility" and session.description.Text:find("containing bar", 1, true), "compatibility chapter teaches container fallback and details")
+check(session.lesson.id == "compatibility" and session.description.Text:find("Its assigned slot stays put", 1, true),
+    "compatibility chapter explains the layout-owned position")
 release(touchTarget("Ability1"))
 local managedBefore = session.rects.Ability1
 finger = touchTarget("Ability1")
 move(finger, 16, 12)
 release(finger)
 check(session.app.selection[1] == "Ability1" and session.rects.Ability1 == managedBefore
-    and session.selectBar.Visible and session.description.Text:find("Select entire bar", 1, true),
-    "trying to drag a managed child gives a safe container alternative and keeps its slot")
+    and session.selectBar.Visible and session.selectVisuals.Visible and session.description.Text:find("Select entire bar", 1, true),
+    "trying to drag a managed child exposes the explicit alternatives and keeps its slot")
+session.selectVisuals.Activated:Fire()
+local managedArtwork = session.rects.Ability1Visuals
+finger = touchTarget("Ability1Visuals")
+move(finger, 15, 8)
+release(finger)
+check(session.practiceVisualsMoved and session.rects.Ability1Visuals.x == managedArtwork.x + 15
+    and session.rects.Ability1.x == managedBefore.x,
+    "moving the authored practice artwork shifts its contents while the original slot stays fixed")
 session.selectBar.Activated:Fire()
 local managedBar = session.rects.AbilityBar
 finger = touchTarget("Ability1")

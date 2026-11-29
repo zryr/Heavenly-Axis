@@ -599,6 +599,19 @@ do
         "an explicit visual-layer choice must belong to the current control")
     check(Util.equal(before, editor:getState()) and #editor.history.past == 0,
         "navigating selection scope creates no saved layout changes or history actions")
+    local eligible = true
+    function discovery:abilityMovement(id)
+        return id == whole.key and {whole = whole, visual = eligible and artwork or nil, touch = "unverified"} or nil
+    end
+    check(editor:selectScope("whole") and editor:selectVisualMove() and editor.selection[1] == artwork.key
+        and editor:selectionScopes().visualOnly and editor:selectionScopes().whole == whole,
+        "explicit artwork movement keeps the original ability as its scope anchor")
+    eligible = false
+    check(not editor:capability(artwork.key, "move").supported and editor:selectScope("whole"),
+        "a stale independent visual route cannot authorize movement and the user can return to the whole")
+    check(not editor:selectVisualMove() and editor.selection[1] == whole.key and not editor.visualMove,
+        "an unavailable visual route leaves the whole control selected")
+    editor:selectScope("layer", artwork.key)
     editor:selectScope("container")
     discovery.records.artwork = nil
     check(editor:selectionScopes().whole == whole and not editor:selectScope("layer"),

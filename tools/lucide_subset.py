@@ -23,7 +23,7 @@ ICONS = sorted("""
     shield sliders-horizontal smartphone target text trash-2 triangle-alert undo undo-2 upload users wrench x zap
 """.split())
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "src" / "LucideGlyphs.lua"
+OUTPUT = ROOT / "src" / "axium" / "IconGlyphs.lua"
 TOLERANCE = 0.22
 SIMPLIFY_TOLERANCE = 0.12
 

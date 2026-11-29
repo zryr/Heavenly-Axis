@@ -5,7 +5,7 @@ local Util = require("Util")
 local EditorPreferences = {}
 EditorPreferences.__index = EditorPreferences
 
-local booleanPreferences = {smartSelection = true, skipTransparent = true, onboardingCompleted = true, panelDocking = true}
+local booleanPreferences = {smartSelection = true, skipTransparent = true, onboardingCompleted = true, panelDocking = true, reducedMotion = true}
 local layerFlags = {ignored = true, locked = true}
 
 function EditorPreferences.new(storage, context, log)

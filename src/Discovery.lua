@@ -860,6 +860,21 @@ function Discovery:controlLayers(key)
     return ControlScopes.layers(self, self:get(key))
 end
 
+function Discovery:abilityMovement(key, refresh)
+    local scopes = self:controlScopes(key)
+    local whole = scopes and scopes.whole
+    if not whole then return nil end
+    local previous = whole.abilityMovement and whole.abilityMovement.visual
+    if refresh or whole.abilityMovementRevision ~= self.revision or previous and previous.lastFailure ~= whole.abilityMovementFailure then
+        if refresh then self:_classify(whole) end
+        whole.abilityMovement = ControlScopes.abilityMovement(self, whole)
+        whole.abilityMovementRevision = self.revision
+        local visual = whole.abilityMovement.visual
+        whole.abilityMovementFailure = visual and visual.lastFailure
+    end
+    return whole.abilityMovement
+end
+
 function Discovery:hit(x, y)
     return self:_hits(x, y)
 end

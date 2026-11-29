@@ -388,7 +388,7 @@ do
         "Discard restores the prior durable checkpoint after direct transformations")
 end
 
-local function abilityBar(name, y, managed)
+local function abilityBar(name, y, managed, separateArtwork)
     local bar = make("Frame", name, hud)
     bar.Position, bar.Size = UDim2.fromOffset(570, y), UDim2.fromOffset(320, 62)
     if managed then make("UIListLayout", "Row", bar).Padding = UDim.new(0, 8) end
@@ -396,15 +396,23 @@ local function abilityBar(name, y, managed)
     cover.Position, cover.Size, cover.BackgroundTransparency, cover.ZIndex = bar.Position, bar.Size, 1, 40
     local cards = {}
     for i, title in ipairs({"Leap", "Burst", "Ward", "Dash"}) do
-        local control = make(managed and "TextButton" or "Frame", "Ability" .. i, bar)
+        local control = make(managed and not separateArtwork and "TextButton" or "Frame", "Ability" .. i, bar)
         control.Position, control.Size = UDim2.fromOffset((i - 1) * 76, 4), UDim2.fromOffset(62, 54)
-        if not managed then
-            local actionRegion = make("TextButton", "TapRegion", control)
-            actionRegion.Size, actionRegion.BackgroundTransparency = UDim2.fromScale(1, 1), 1
-        end
         local body = make("Frame", "Visuals", control)
         body.Size, body.BackgroundTransparency = UDim2.fromScale(1, 1), 1
-        local overlayParts = make("Frame", "CooldownOverlay", control)
+        local actionRegion, shadow
+        if separateArtwork then
+            control.BackgroundTransparency = 1
+            control.ClipsDescendants = i == 4
+            shadow = make("Frame", "Shadow", body)
+            shadow.Position, shadow.Size, shadow.BackgroundTransparency = UDim2.fromScale(.04, .08), UDim2.fromScale(.92, .88), .3
+        end
+        if not managed or separateArtwork then
+            actionRegion = make("ImageButton", "TapRegion", separateArtwork and i == 3 and body or control)
+            actionRegion.Size, actionRegion.BackgroundTransparency = UDim2.fromScale(1, 1), 1
+            actionRegion.Image, actionRegion.ImageTransparency, actionRegion.Active = "", 1, true
+        end
+        local overlayParts = make("Frame", "CooldownOverlay", separateArtwork and body or control)
         overlayParts.Size, overlayParts.BackgroundTransparency, overlayParts.ZIndex = UDim2.fromScale(1, 1), 1, 4
         local function text(parent, labelName, value, x, y, width, height)
             local label = make("TextLabel", labelName, parent)
@@ -416,23 +424,25 @@ local function abilityBar(name, y, managed)
         local icon = make("ImageLabel", "Icon", body)
         icon.Position, icon.Size = UDim2.fromScale(.30, .30), UDim2.fromScale(.4, .35)
         icon.Image, icon.BackgroundTransparency, icon.ImageTransparency = "rbxasset://textures/ui/GuiImagePlaceholder.png", 1, .18
-        local caption = text(body, "AbilityName", title, .10, .72, .8, .22)
+        local caption = text(separateArtwork and i == 2 and control or body, "AbilityName", title, .10, .72, .8, .22)
         local cooldown = text(overlayParts, "Cooldown", "2s", .50, .04, .45, .24)
-        cards[i] = {root = control, components = {number, icon, caption, cooldown}}
+        cards[i] = {root = control, visual = body, hit = actionRegion, shadow = shadow, components = {number, icon, caption, cooldown}}
     end
     return {bar = bar, cover = cover, cards = cards}
 end
 
 local free = abilityBar("FreeAbilityBar", 111, false)
 local managed = abilityBar("ManagedAbilityBar", 185, true)
+local artwork = abilityBar("ArtworkAbilityBar", 185, true, true)
+artwork.bar.Visible, artwork.cover.Visible = false, false
 local function hitRect(object, x, y)
     local p, s = object.AbsolutePosition, object.AbsoluteSize
     return x >= p.X and y >= p.Y and x <= p.X + s.X and y <= p.Y + s.Y
 end
 function mock.playerGui:GetGuiObjectsAtPosition(x, y)
-    for _, row in ipairs({free, managed}) do
+    for _, row in ipairs({free, managed, artwork}) do
         for _, card in ipairs(row.cards) do
-            if hitRect(card.root, x, y) then
+            if row.bar.Visible and hitRect(card.root, x, y) then
                 -- The native result may only expose a painted component and a
                 -- higher transparent sibling, even though the root owns it.
                 for _, component in ipairs(card.components) do
@@ -483,7 +493,7 @@ check(ui.pickerPreviewOutline.Visible and selectedObject() == right.root and #ap
 action("Close")
 check(not ui.modalOpen and not ui.pickerPreviewOutline, "closing Select Through frees its preview overlay")
 ui.quickScopeButton.Activated:Fire()
-action("Individual layer")
+ui.scopeButtons.layer.Activated:Fire()
 check(selectedObject() == cooldown and ui.quickScopeButton.Text == "Layer", "the scope menu focuses the original touched component")
 pointer = abilityPointer(cooldown)
 move(pointer, -11, 0)
@@ -532,7 +542,7 @@ releasePointer(pointer)
 check(managedCard.root.Position == managedPosition and managedCard.root.AbsoluteSize.X > 62,
     "supported managed resize changes the whole ability size without writing its Position")
 ui.quickScopeButton.Activated:Fire()
-action("Entire container")
+ui.scopeButtons.container.Activated:Fire()
 check(selectedObject() == managed.bar and ui.quickScopeButton.Text == "Container", "scope menu deliberately selects the complete ability bar")
 pointer = abilityPointer(managedCard.components[1])
 move(pointer, -13, 0)
@@ -542,8 +552,70 @@ check(managed.bar.Position.X.Offset == barPosition.X.Offset - 13 and managedCard
 releasePointer(abilityPointer(managedCard.components[1]))
 check(selectedObject() == managedCard.root and ui.quickScopeButton.Text == "Whole", "ordinary canvas selection returns from container scope to one ability")
 
+managed.bar.Visible, managed.cover.Visible = false, false
+artwork.bar.Visible, artwork.cover.Visible = true, true
+ui:setTransformTool("move")
+mock:flush()
+for index = 2, 4 do
+    local variant = artwork.cards[index]
+    releasePointer(abilityPointer(variant.components[2]))
+    check(selectedObject() == variant.root and not app:capabilitiesForSelection().visualTarget,
+        ({[2] = "split artwork", [3] = "an interactive child", [4] = "clipping"})[index]
+        .. " does not offer moving visual contents of the managed ability")
+end
+local visualCard = artwork.cards[1]
+local slotPosition, hitPosition, originalArt = visualCard.root.Position, visualCard.hit.AbsolutePosition, visualCard.visual.Position
+local originalShadow = visualCard.shadow.AbsolutePosition
+local actionHistory = #app.history.past
+releasePointer(abilityPointer(visualCard.components[2]))
+local visualCaps = app:capabilitiesForSelection()
+check(selectedObject() == visualCard.root and not visualCaps.move and visualCaps.visualTarget
+    and ui.quickMore.Visible and ui.quickMore.Text == "Move visual contents", "managed whole shows its explicit visual-only alternative in Quick Edit")
+pointer = abilityPointer(visualCard.components[2])
+move(pointer, 14, 0)
+releasePointer(pointer)
+check(selectedObject() == visualCard.root and visualCard.visual.Position == originalArt and #app.history.past == actionHistory,
+    "the same ordinary drag never implicitly selects or moves visual contents")
+ui.quickMore.Activated:Fire()
+mock:flush()
+check(selectedObject() == visualCard.visual and app:selectionScopes().visualOnly and ui.quickHint.Text == "Visuals only",
+    "explicit visual action selects the authored wrapper and explains the visual-only limitation")
+pointer = abilityPointer(visualCard.components[2])
+move(pointer, 14, 0)
+releasePointer(pointer)
+check(visualCard.visual.Position.X.Offset == 14 and visualCard.shadow.AbsolutePosition.X == originalShadow.X + 14
+    and visualCard.root.Position == slotPosition and visualCard.hit.AbsolutePosition.X == hitPosition.X
+    and #app.history.past == actionHistory + 1,
+    "one visual move carries the complete artwork while the layout-owned slot and authored hit rectangle stay fixed")
+ui.quickMore.Activated:Fire()
+mock:flush()
+check(selectedObject() == visualCard.root and not app:selectionScopes().visualOnly,
+    "Back to whole leaves the explicit visual-only scope without touching layout")
+
+local failureCard = artwork.cards[4]
+ui:setTransformTool("size")
+releasePointer(abilityPointer(failureCard.components[2]))
+local failureKey = app.selection[1]
+local beforeFailure = failureCard.root.Size
+local failureInfo, failureTrack = app:sizeInfo(), ui:sliderTrackRect()
+local failureThumb = (failureInfo.scale - failureInfo.minimum) / (failureInfo.maximum - failureInfo.minimum)
+pointer = begin(ui.slider, failureTrack.x + failureTrack.w * failureThumb, failureTrack.y + failureTrack.h / 2)
+move(pointer, failureTrack.w * .12, 0)
+check(failureCard.root.Size.X.Offset > beforeFailure.X.Offset, "the fixture observes the initial size write before verification")
+input.InputEnded:Fire(pointer)
+local constraint = make("UISizeConstraint", "GameOwnsLateDimensions", failureCard.root)
+constraint.MaxSize = Vector2.new(beforeFailure.X.Offset, beforeFailure.Y.Offset)
+mock:flush()
+local failure = app.discovery:get(failureKey).lastFailure
+check(failureCard.root.Size.X.Offset == beforeFailure.X.Offset and failure and failure.kind == "geometry"
+    and failure.requested and failure.actual and failure.requested.w > failure.actual.w and #app.history.past == actionHistory + 1,
+    "a late resulting-geometry mismatch restores authored size, records diagnostics, and preserves undo history")
+check(not app.input:isBusy() and ui.quickBody.ScrollingEnabled and selectedObject() == failureCard.root,
+    "failed resize releases touch and scrolling while retaining the authored selection")
+
 local savedAbility = {freeX = right.root.Position.X.Offset, freeW = right.root.AbsoluteSize.X,
-    detailX = cooldown.Position.X.Offset, managedW = managedCard.root.AbsoluteSize.X, barX = managed.bar.Position.X.Offset}
+    detailX = cooldown.Position.X.Offset, managedW = managedCard.root.AbsoluteSize.X, barX = managed.bar.Position.X.Offset,
+    visualX = visualCard.visual.Position.X.Offset}
 ui.saveButton.Activated:Fire()
 mock:flush()
 check(not app.dirty and files[path] ~= checkpoint, "Save durably checkpoints composed controls, component and container edits")
@@ -557,9 +629,10 @@ app:Destroy()
 mock:flush()
 check(env.__HEAVENLY_AXIS_V3 == nil and mock.activeConnections == 0 and jump.AbsolutePosition.X == origin.X and jump.AbsoluteSize.X == 96,
     "destroy releases every runtime connection and restores originals")
-for _, row in ipairs({free, managed}) do row.bar:Destroy(); row.cover:Destroy() end
+for _, row in ipairs({free, managed, artwork}) do row.bar:Destroy(); row.cover:Destroy() end
 free = abilityBar("FreeAbilityBar", 111, false)
 managed = abilityBar("ManagedAbilityBar", 185, true)
+artwork = abilityBar("ArtworkAbilityBar", 185, true, true)
 env.HeavenlyAxisOptions = {LoaderOnly = true}
 local restored = source()
 mock:flush()
@@ -570,6 +643,9 @@ check(right.root.Position.X.Offset == savedAbility.freeX and right.root.Absolute
     and right.components[4].Position.X.Offset == savedAbility.detailX and managedCard.root.AbsoluteSize.X == savedAbility.managedW
     and managed.bar.Position.X.Offset == savedAbility.barX,
     "cold loader restores composite changes onto recreated abilities with matching identities")
+check(artwork.cards[1].visual.Position.X.Offset == savedAbility.visualX and artwork.cards[1].root.Position.X.Offset == 0
+    and artwork.cards[1].hit.Position.X.Offset == 0,
+    "cold loader restores only the visual wrapper's saved position on the recreated managed slot")
 check(restored:hasSeenTutorial(), "cold startup remembers completed or skipped onboarding")
 check(release() == restored and not restored.ui and jump.AbsoluteSize.X == savedSize,
     "duplicate loader execution does not construct an editor or compound properties")

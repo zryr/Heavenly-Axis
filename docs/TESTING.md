@@ -18,23 +18,24 @@ python3 tools/luau_check.py
 
 Build output must be byte-identical between clean runs and match both tracked artifacts. CI checks the committed artifacts rather than silently updating them.
 
+Use `python3 tools/benchmark_input.py` to compare pointer processing against the V3.5.0 revision. The timings measure Lua work in the harness. See the native checks below for frame timing and touch delivery. To exercise the reusable controls independently, follow the [Axium showcase setup](AXIUM.md).
+
 ## Controlled Studio fixture
 
 ### Complete ability workflow
 
 1. Tap **Bars** to show the Free and List cases. Tap the number, image, and name of a freely positioned ability. Each visual should select the same whole ability. Drag it and confirm its attached parts move together while neighbors stay in place.
 2. Use the Quick Edit scope control to select one visual layer. Inspect its precise boundary, make a small appearance change, and return to the same whole control. Select the containing bar deliberately and return to the canvas. An ordinary tap on an ability returns to Whole control.
-3. Repeat in the layout-managed row. Read the position restriction, confirm a drag keeps both the ability and bar in place, and try supported Size. Select Entire container and move the bar explicitly. Reset or Undo and verify the result.
-4. Long-press an overlapping point. Inspect the recommended control, the individual layers and the container. Compare the preview outline with actual bounds before choosing. Repeat with Ignore and Lock and ensure fixture buttons still activate after Done.
-5. Save where file storage is available, close and reopen, then recreate the fixture HUD. Compare the intended changes and untouched neighbors. In an ordinary Studio LocalScript, use the session checkpoint or the JSON export/import action to test restoration.
+3. Select **Leap** in the list row. Confirm a direct drag leaves the layout-owned slot in place. Use **Move visual contents**, drag Leap’s artwork, and verify its siblings and original slot stay put. With the editor closed, tap the original fixture button and record the activation. Reopen the editor, return to **Whole control**, and try **Size**.
+4. Select **Burst** and **Ward** in the list row. Burst has artwork split across branches. Ward has its input button nested inside the artwork. Verify neither offers **Move visual contents**. Tap **Bars** again for flex and grid, inspect the size restrictions, then choose **Entire container** to move the bar deliberately. Undo and verify restoration.
+5. Long-press an overlapping point. Inspect the recommended control, the individual layers and the container. Compare the preview outline with actual bounds before choosing. Repeat with Ignore and Lock and ensure fixture buttons still activate after Done.
+6. Save where file storage is available, close and reopen, then recreate the fixture HUD. Compare the intended changes and untouched neighbors. In an ordinary Studio LocalScript, use the session checkpoint or the JSON export/import action to test restoration.
 
 Use **Fade** to open a transparent ability row with an image, mixed text transparency and strokes, plus nested existing CanvasGroups. Test **Element only** and **Include contents** separately at 50%, 0%, and 100%. Fade a CanvasGroup to 50%, then change one nested element to 100%. Compare the edited element and its unchanged siblings against the initial render, then Undo twice. Confirm the background stays transparent, a fully faded control stays available through Layers and Select Through, and Recreate applies changes only to the original matched scope.
 
 Use **Rotate** on the labeled sample. Drag the exterior handle across the angle boundary, move the rotated sample, and Undo. Then try rotating a compatible group and confirm center-to-center spacing stays consistent. Drag the toolbar, Quick Edit, and Tools grips near safe-area edges, rotate the device, and reset panel placement in Settings. Confirm **Reset All Changes** with several controls selected, including a named group. Check that the selection, guides, and handles clear. Undo and verify that the previous edits return while the canvas stays clear. Redo, save, and reopen in the same orientation to check inherited modifications and named groups.
 
 For V3.2.0, start or skip the practice tutorial before editing the game HUD. On a touch viewport, long-press an overlapping control and select a candidate from Select Through. Repeat with its explicit action in Layers. Set Ignore and Lock separately and verify that the canvas selection, editing controls, and parent protection change while the fixture GUI itself stays unchanged.
-
-Use **Bars** in the fixture controls to show the representative numbered ability bars. The simple list should permit resizing the first button without changing its raw Position. The flex and grid cases should offer a container route when the layout owns the adjustment. Move the container and use Undo, confirming that tapping a fixture ability after Done still reports its activation. These fixtures exercise supported Roblox layouts. A live Heroes Battlegrounds session is a separate validation step.
 
 1. Open an empty place in Roblox Studio. Put `studio/TestHUD.client.lua` in `StarterPlayer > StarterPlayerScripts` as a LocalScript.
 2. Put the complete generated `dist/HeavenlyAxis.lua` into a second LocalScript in the same folder. The release has its own bundled module loader; no executor or runtime HTTP loading is needed for these accessible mock GUIs.

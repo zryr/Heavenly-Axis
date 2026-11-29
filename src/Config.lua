@@ -118,11 +118,12 @@ end
 
 function Config.validateEditorPreferences(data)
     if not fields(data, {version = true, smartSelection = true, skipTransparent = true, onboardingCompleted = true, scopes = true,
-        panels = true, panelDocking = true, panelLayoutReset = true, tutorialProgress = true})
+        panels = true, panelDocking = true, panelLayoutReset = true, tutorialProgress = true, reducedMotion = true})
         or data.version ~= Config.EDITOR_VERSION or type(data.smartSelection) ~= "boolean"
         or type(data.skipTransparent) ~= "boolean" or type(data.onboardingCompleted) ~= "boolean"
         or not mapCount(data.scopes, MAX_EDITOR_SCOPES) then return false, "Invalid or unsupported editor preferences." end
     if (data.panelDocking ~= nil and type(data.panelDocking) ~= "boolean")
+        or (data.reducedMotion ~= nil and type(data.reducedMotion) ~= "boolean")
         or (data.panelLayoutReset ~= nil and type(data.panelLayoutReset) ~= "boolean") then
         return false, "Invalid panel preferences."
     end

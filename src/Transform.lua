@@ -271,7 +271,8 @@ function Transform:_failed(record, reason, fields, scriptOverwrite, geometryMism
         end
     end
     self.discovery:_classify(record)
-    record.lastFailure = {reason = tostring(reason), requested = requested, actual = actual}
+    record.lastFailure = {reason = tostring(reason), requested = requested, actual = actual, fields = fields,
+        kind = scriptOverwrite and "overwrite" or geometryMismatch and "geometry" or "write"}
     local label = record.suspendedOperations and next(record.suspendedOperations) and "Experimental override suspended" or "Transform failed"
     self.log(label .. " (" .. tostring(record.object.Name) .. "): " .. tostring(reason):sub(1, 160))
 end
@@ -334,8 +335,9 @@ function Transform:_writeBatch(operations, deferStore)
             local overwritten = tostring(problem):find("Requested properties were rejected", 1, true) ~= nil
             local observed = Discovery.serialize(operation.record.object)
             local fields = changedProperties(overwritten and observed or operation.before, operation.after)
+            local actual = operation.expectedRect and Coordinates.rect(operation.record.object)
             local _, restored = self:_rollback(written)
-            self:_failed(operation.record, problem, fields, overwritten)
+            self:_failed(operation.record, problem, fields, overwritten, false, operation.expectedRect, actual)
             return false, restored and "Transform rejected. The selection was restored." or "Transform rejected. Some original properties could not be restored."
         end
     end

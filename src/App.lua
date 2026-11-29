@@ -14,7 +14,7 @@ local Transform = require("Transform")
 
 local App = {}
 App.__index = App
-App.VERSION = "3.5.0"
+App.VERSION = "3.6.0"
 local defaults = {
     grid = true, snapping = false, gridSize = 24, snapThreshold = 6,
     multiSelect = false, boxSelect = false, aspectLock = true,
@@ -147,7 +147,7 @@ function App:_discoveryChanged(reason)
         end
         if #selected ~= #self.selection then
             if self.input then self.input:cancel() else self:cancelGesture() end
-            self.selection, self.sizeReference, self.controlContext = selected, nil, nil
+            self.selection, self.sizeReference, self.controlContext, self.visualMove = selected, nil, nil, nil
         end
         self.unmatched = self.transform:matches(self.layout)
         if self.ui then self.ui:refresh() end
@@ -291,6 +291,7 @@ function App:_selectionChanged()
     if self.controlContext and (#self.selection ~= 1 or self.selection[1] ~= self.controlContext.key) then
         self.controlContext = nil
     end
+    if self.visualMove and (#self.selection ~= 1 or self.selection[1] ~= self.visualMove.key) then self.visualMove = nil end
     self.sizeReference = nil
     if self.input and self.input.selectionChanged then self.input:selectionChanged() end
     if self.ui then
@@ -446,6 +447,17 @@ function App:_rememberControlContext(key, scopes)
     return true
 end
 
+function App:_visualMoveScope(key)
+    local focus = self.visualMove
+    if not focus or focus.key ~= key or not self.discovery.abilityMovement then return nil end
+    if self:layerState(focus.whole).locked then return nil end
+    local route = self.discovery:abilityMovement(focus.whole)
+    if not route or not route.whole or not route.visual or route.visual.key ~= key then return nil end
+    local scopes = self.discovery:controlScopes(route.whole.key)
+    return {current = "layer", layer = route.visual, whole = route.whole,
+        container = scopes and scopes.container, visualOnly = true}
+end
+
 function App:selectionScopes(key)
     if not key then
         if #self.selection ~= 1 then return nil end
@@ -453,6 +465,8 @@ function App:selectionScopes(key)
     end
     local discovery = self.discovery
     if not discovery.controlScopes then return nil end
+    local visual = self:_visualMoveScope(key)
+    if visual then return visual end
     local context = self.controlContext
     if context and context.key == key and context.origin ~= key then
         local remembered = discovery:controlScopes(context.origin)
@@ -488,6 +502,23 @@ function App:selectScope(kind, layerKey)
     end
     if not target or not self.discovery:get(target.key) then return false end
     self:selectMany({target.key}, false, scopes)
+    return true
+end
+
+function App:selectVisualMove()
+    if self.resettingLayout or #self.selection ~= 1 or not self.discovery.abilityMovement then return false end
+    local key = self.selection[1]
+    local route = self.discovery:abilityMovement(key, true)
+    local target = route and route.visual
+    if not target or not route.whole or route.whole.key ~= key or self:layerState(key).locked
+        or not self:capability(target.key, "move").supported then
+        self:status("This ability has no confirmed artwork container you can move separately.")
+        return false
+    end
+    self.visualMove = {key = target.key, whole = key}
+    self:selectMany({target.key})
+    self:status("The original ability slot stays in place. Gameplay touch behavior is unverified.",
+        {kind = "info", title = "Artwork selected"})
     return true
 end
 
@@ -527,6 +558,10 @@ function App:capability(key, operation)
     if (operation == "resize" or operation == "groupResize" or operation == "reset")
         and record.layoutController and self.lockedControllers[record.layoutController] then
         return {supported = false, locked = true, reason = "Resizing would rearrange a locked control in this row."}
+    end
+    if (operation == "move" or operation == "groupMove") and self.visualMove and self.visualMove.key == key
+        and not self:_visualMoveScope(key) then
+        return {supported = false, reason = "The artwork changed. Select the whole control to check its available actions."}
     end
     if operation == "transparency" and self.transform.opacityOwnsBackground and self.transform:opacityOwnsBackground(key) then
         return {supported = false, reason = "Opacity currently controls this background."}
@@ -571,6 +606,13 @@ function App:capabilitiesForSelection()
             result.layout = record.layoutController ~= nil
             local parent = record.parentKey
             local scopes = self:selectionScopes(record.key)
+            result.visualOnly = self.visualMove and self.visualMove.key == record.key or false
+            if result.layout and not result.move and not result.locked and self.discovery.abilityMovement then
+                local route = self.discovery:abilityMovement(record.key)
+                if route and route.whole == record and route.visual and self:capability(route.visual.key, "move").supported then
+                    result.visualTarget = route.visual
+                end
+            end
             local container = scopes and scopes.whole and scopes.container
             while parent do
                 if self:capability(parent, "move").supported then result.parentKey = parent; break end
@@ -594,7 +636,31 @@ function App:layerDetails(key)
         "Path · " .. table.concat(path, " / "), "Visibility · " .. (record.visibility or (record.visible and "visible" or "hidden")),
         "Ignored · " .. (flags.ignored and "yes" or "no"), "Locked · " .. (flags.locked and "yes" or "no")}
     if record.layoutController then lines[#lines + 1] = "Layout · " .. tostring(record.layoutController.ClassName) end
-    for _, pair in ipairs({{"move", "Move"}, {"resize", "Resize"}, {"rotation", "Rotate"}, {"transparency", "Background transparency"}}) do
+    local scope = self:selectionScopes(key)
+    if scope and scope.whole and scope.whole ~= record then
+        lines[#lines + 1] = "Whole control · " .. (scope.whole.displayName or scope.whole.object.Name)
+    end
+    if scope and scope.container and scope.container ~= record then
+        lines[#lines + 1] = "Container · " .. (scope.container.displayName or scope.container.object.Name)
+    end
+    if self.discovery.abilityMovement then
+        local route = self.discovery:abilityMovement(key)
+        if route and route.visual then lines[#lines + 1] = "Independent artwork · " .. (route.visual.displayName or route.visual.object.Name)
+        elseif route and route.visualReason then lines[#lines + 1] = "Independent artwork · " .. route.visualReason end
+    end
+    local ok, children = pcall(function() return record.object:GetChildren() end)
+    if ok then
+        local constraints = {}
+        for _, child in ipairs(children) do
+            if child.ClassName == "UISizeConstraint" or child.ClassName == "UIAspectRatioConstraint" or child.ClassName == "UIScale" then
+                constraints[#constraints + 1] = child.ClassName
+            end
+        end
+        if #constraints > 0 then lines[#lines + 1] = "Modifiers · " .. table.concat(constraints, ", ") end
+    end
+    lines[#lines + 1] = "Gameplay touch region · Unverified"
+    for _, pair in ipairs({{"move", "Move"}, {"resize", "Resize"}, {"rotation", "Rotate"},
+        {"opacity", "Opacity"}, {"opacityContents", "Contents opacity"}, {"transparency", "Background transparency"}}) do
         local capability = self:capability(key, pair[1])
         lines[#lines + 1] = pair[2] .. " · " .. (capability.supported and "Supported" or (capability.reason or "Unavailable"))
     end
