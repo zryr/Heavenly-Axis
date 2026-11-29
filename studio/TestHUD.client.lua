@@ -8,7 +8,7 @@ local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 local previous = _G.__HEAVENLY_AXIS_TEST_HUD
 if previous then previous:Destroy() end
 
-local fixture = {connections = {}, hudConnections = {}, screens = {}, destroyed = false}
+local fixture = {connections = {}, hudConnections = {}, arrangementConnections = {}, screens = {}, destroyed = false}
 local function connect(signal, callback)
     local connection = signal:Connect(callback)
     fixture.connections[#fixture.connections + 1] = connection
@@ -38,6 +38,8 @@ function fixture:Destroy()
     self.connections = {}
     for _, connection in ipairs(self.hudConnections) do connection:Disconnect() end
     self.hudConnections = {}
+    for _, connection in ipairs(self.arrangementConnections) do connection:Disconnect() end
+    self.arrangementConnections = {}
     for _, screenGui in ipairs(self.screens) do screenGui:Destroy() end
     self.screens = {}
     if _G.__HEAVENLY_AXIS_TEST_HUD == self then _G.__HEAVENLY_AXIS_TEST_HUD = nil end
@@ -63,7 +65,7 @@ local abilityPage, appearanceScenariosVisible = 0, false
 local function pointer(input)
     return input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1
 end
-local function button(parent, name, text, position, size, callback)
+local function button(parent, name, text, position, size, callback, connections)
     local object = rounded(make("TextButton", {
         Name = name, Text = text, Position = position, Size = size,
         BackgroundColor3 = dark, TextColor3 = white, Font = Enum.Font.GothamMedium,
@@ -71,7 +73,7 @@ local function button(parent, name, text, position, size, callback)
     }, parent))
     if callback then
         local connection = object.Activated:Connect(callback)
-        local list = hud and object:IsDescendantOf(hud) and fixture.hudConnections or fixture.connections
+        local list = connections or (hud and object:IsDescendantOf(hud) and fixture.hudConnections or fixture.connections)
         list[#list + 1] = connection
     end
     return object
@@ -85,11 +87,12 @@ make("UISizeConstraint", {MaxSize = Vector2.new(560, 88)}, admin)
 label(admin, "Notice", "STUDIO FIXTURE · Mock HUD controls", UDim2.fromOffset(8, 0), UDim2.new(1, -16, 0, 20))
 local status = label(admin, "FixtureStatus", "Gameplay activations: 0", UDim2.fromOffset(8, 66), UDim2.new(1, -16, 0, 20))
 local function adminButton(column, name, text, callback)
-    return button(admin, name, text, UDim2.new((column - 1) / 7, 4, 0, 20), UDim2.new(1 / 7, -8, 0, 44), callback)
+    return button(admin, name, text, UDim2.new((column - 1) / 8, 4, 0, 20), UDim2.new(1 / 8, -8, 0, 44), callback)
 end
 local count = 0
 local function activate(name)
     count = count + 1
+    fixture.activationCount, fixture.lastActivation = count, name
     status.Text = "Gameplay activations: " .. count .. " · " .. name
 end
 
@@ -200,6 +203,83 @@ local function makeAppearanceScenarios(parent)
         Size = UDim2.new(1, -16, 1, -12), BackgroundTransparency = 1, GroupTransparency = .3}, group)
     label(nested, "Nested label", "Existing nested CanvasGroup", UDim2.new(), UDim2.fromScale(1, 1)).TextTransparency = .12
     return region
+end
+
+local arrangementScreen = screen("AxisFixtureArrangement", Enum.ScreenInsets.CoreUISafeInsets, 3)
+arrangementScreen.Enabled = false
+local arrangementModes = {"Free", "Grid", "Row", "Column", "Wrap"}
+local arrangementMode, arrangementRoot, baselineWasVisible = 0, nil, true
+local arrangementNames = {"Sub Zero", "Ice Javelin", "Frost Counter", "Frost Burst"}
+
+local function destroyArrangement()
+    for _, connection in ipairs(fixture.arrangementConnections) do connection:Disconnect() end
+    fixture.arrangementConnections = {}
+    if arrangementRoot then arrangementRoot:Destroy(); arrangementRoot = nil end
+end
+
+local function makeArrangement()
+    destroyArrangement()
+    local mode = arrangementModes[arrangementMode]
+    arrangementScreen.Enabled = mode ~= nil
+    if not mode then return end
+    if hud then hud.Visible = false end
+    arrangementRoot = make("Frame", {Name = "SixFinger" .. mode, Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, Active = false}, arrangementScreen)
+    local bar = make("Frame", {Name = "AbilityBar", Position = UDim2.new(0, mode == "Column" and 118 or 64, .24, 0),
+        Size = UDim2.fromOffset(mode == "Wrap" and 117 or 237, 214), BackgroundTransparency = 1, Active = false}, arrangementRoot)
+    if mode == "Grid" then
+        make("UIGridLayout", {Name = "AbilityGrid", FillDirection = Enum.FillDirection.Horizontal,
+            FillDirectionMaxCells = 4, CellSize = UDim2.fromOffset(52, 46), CellPadding = UDim2.fromOffset(8, 8),
+            SortOrder = Enum.SortOrder.LayoutOrder}, bar)
+    elseif mode ~= "Free" then
+        make("UIListLayout", {Name = "AbilityList", FillDirection = mode == "Column" and Enum.FillDirection.Vertical
+            or Enum.FillDirection.Horizontal, Wraps = mode == "Wrap", Padding = UDim.new(0, 8),
+            SortOrder = Enum.SortOrder.LayoutOrder}, bar)
+    end
+    local function action(parent, name, caption, position, size, anchor, activationName)
+        local object = button(parent, name, caption, position, size,
+            function() activate("Six-finger " .. mode .. " · " .. (activationName or caption)) end, fixture.arrangementConnections)
+        object.BackgroundColor3, object.AnchorPoint, object.Active = Color3.fromRGB(23, 54, 67), anchor or Vector2.new(0, 0), true
+        return object
+    end
+    for index, title in ipairs(arrangementNames) do
+        local position = mode == "Free" and UDim2.fromOffset(((index - 1) % 2) * 73, math.floor((index - 1) / 2) * 60) or UDim2.new()
+        local slot = action(bar, "Ability" .. index, "", position, UDim2.fromOffset(52, 46), nil, title)
+        slot.LayoutOrder, slot.Text, slot.TextSize = index, "", 12
+        -- In the authorized fixture the actual GuiButton owns the entire hit
+        -- area. All artwork is passive and moves with that same instance.
+        rounded(make("Frame", {Name = "Shadow", Position = UDim2.fromScale(.08, .10), Size = UDim2.fromScale(.84, .68),
+            BackgroundColor3 = Color3.fromRGB(13, 26, 34), BackgroundTransparency = .32, Active = false}, slot), 6)
+        local number = label(slot, "Number", tostring(index), UDim2.fromScale(.04, .03), UDim2.fromScale(.21, .23))
+        number.TextScaled, number.TextColor3, number.ZIndex, number.Active = true, cyan, 2, false
+        make("ImageLabel", {Name = "Icon", Position = UDim2.fromScale(.31, .14), Size = UDim2.fromScale(.40, .42),
+            BackgroundTransparency = 1, Image = "rbxasset://textures/ui/GuiImagePlaceholder.png", ImageTransparency = .16,
+            ImageColor3 = cyan, ScaleType = Enum.ScaleType.Fit, Active = false, ZIndex = 2}, slot)
+        local caption = label(slot, "AbilityName", title, UDim2.fromScale(.05, .61), UDim2.fromScale(.90, .34))
+        caption.TextScaled, caption.ZIndex, caption.Active = true, 2, false
+        local cooldown = make("Frame", {Name = "CooldownOverlay", BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1), Active = false, ZIndex = 3}, slot)
+        local seconds = label(cooldown, "Cooldown", index == 4 and "2s" or "", UDim2.fromScale(.69, .03), UDim2.fromScale(.24, .23))
+        seconds.TextScaled, seconds.Active = true, false
+    end
+    make("Frame", {Name = "TransparentAbilityCover", Position = bar.Position, Size = UDim2.fromOffset(237, 110),
+        BackgroundTransparency = 1, Active = false, ZIndex = 4}, arrangementRoot)
+    action(arrangementRoot, "Ultimate", "Ultimate", UDim2.new(0, 210, .50, 0), UDim2.fromOffset(69, 48))
+    local joystick = action(arrangementRoot, "JoystickFixture", "Joystick", UDim2.new(0, 16, 1, -16),
+        UDim2.fromOffset(91, 91), Vector2.new(0, 1))
+    joystick:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(.5, 0)
+    action(arrangementRoot, "Dash", "Dash", UDim2.new(0, 3, .34, 0), UDim2.fromOffset(52, 49))
+    local right = Vector2.new(1, 0)
+    action(arrangementRoot, "Jump", "Jump", UDim2.new(1, -71, .24, 0), UDim2.fromOffset(65, 50), right)
+    action(arrangementRoot, "Block", "Block", UDim2.new(1, -71, .41, 0), UDim2.fromOffset(65, 50), right)
+    action(arrangementRoot, "Punch", "Punch", UDim2.new(1, -6, .47, 0), UDim2.fromOffset(59, 47), right)
+end
+
+local function setArrangementMode(mode)
+    if arrangementMode == 0 and mode > 0 then baselineWasVisible = hud and hud.Visible ~= false end
+    arrangementMode = mode
+    makeArrangement()
+    if mode == 0 and hud then hud.Visible = baselineWasVisible end
 end
 
 local function makeHud()
@@ -336,10 +416,12 @@ adminButton(1, "Recreate", "Recreate", function()
     for _, connection in ipairs(fixture.hudConnections) do connection:Disconnect() end
     fixture.hudConnections = {}
     if hud then hud:Destroy(); hud = nil end
+    destroyArrangement()
     status.Text = "HUD removed; returns after one second. Check delayed restoration."
     task.delay(1, function()
         if fixture.destroyed or generation ~= fixture.rebuildGeneration then return end
         makeHud()
+        if arrangementMode > 0 then makeArrangement() end
         status.Text = "HUD recreated with identical names/classes. Check saved restoration."
     end)
 end)
@@ -432,6 +514,7 @@ adminButton(5, "ToggleCollection", "240 items", function()
 end)
 
 adminButton(6, "AbilityScenarios", "Bars", function()
+    if arrangementMode > 0 then setArrangementMode(0) end
     abilityPage = (abilityPage + 1) % 3
     if abilityPage > 0 then
         appearanceScenariosVisible = false
@@ -447,6 +530,7 @@ adminButton(6, "AbilityScenarios", "Bars", function()
 end)
 
 adminButton(7, "AppearanceScenarios", "Fade", function()
+    if arrangementMode > 0 then setArrangementMode(0) end
     appearanceScenariosVisible = not appearanceScenariosVisible
     if appearanceScenariosVisible then
         abilityPage = 0
@@ -454,4 +538,10 @@ adminButton(7, "AppearanceScenarios", "Fade", function()
     end
     if appearanceScenarios and appearanceScenarios.Parent then appearanceScenarios.Visible = appearanceScenariosVisible end
     status.Text = appearanceScenariosVisible and "Test element opacity, contents, rotation, and Recreate." or "Appearance samples hidden."
+end)
+
+adminButton(8, "SixFingerArrangement", "6-finger", function()
+    local nextMode = (arrangementMode + 1) % (#arrangementModes + 1)
+    setArrangementMode(nextMode)
+    status.Text = nextMode == 0 and "Six-finger fixture hidden." or "Six-finger fixture · " .. arrangementModes[nextMode]
 end)

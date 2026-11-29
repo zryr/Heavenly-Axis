@@ -276,7 +276,8 @@ local rows, connections = listCalls, mock.activeConnections
 ui:refreshElements(); ui:refreshElements()
 check(listCalls == rows and mock.activeConnections == connections, "unchanged element revision avoids enumeration and callback churn")
 ui:setOverlaps({record, record2})
-check(ui.overlapList.Visible and ui:openSelectThrough(), "touch overlap opens the explicit layer picker")
+check(ui.overlapList.Visible and ui.layerContext.Visible and ui.layerActions.Size.X.Scale == .5 and ui:openSelectThrough(),
+    "selected-layer and last-tap actions share one touch row, and overlap opens the explicit layer picker")
 check(ui.modalOpen and #ui.pickerRows == 2, "layer picker shows all valid candidates")
 ui.pickerRows[2].preview.Activated:Fire()
 check(ui.previewLayerKey == "b" and ui.pickerPreviewOutline.Visible and app.selection[1] == "a"

@@ -1,6 +1,6 @@
 # Heavenly Axis
 
-**Roblox HUD & Interface Editor · V3.6.0**
+**Roblox HUD & Interface Editor · V3.7.0**
 
 Heavenly Axis edits compatible, accessible Roblox PlayerGui elements with an Android-first touch interface and PC mouse/keyboard controls. Move and resize controls, work with groups, preview profiles, and recover original layouts. The standalone script bundles the editor and its native Axium UI library. [Axium guide](docs/AXIUM.md)
 
@@ -26,6 +26,8 @@ The legacy [`Source`](Source) path contains the identical generated script. Do n
 4. Use **Tools** for groups, profiles, advanced X/Y and W/H, settings, diagnostics, and recovery. Tools remembers the last destination, and the canvas keeps your selection. Use the **Quick Edit** action menu for related layers, Select Through, grouping, and restoring the selected control.
 
 **One ability or the whole bar.** A freely positioned ability moves with its attached artwork, text, and overlays. When Roblox layout owns a slot's position, its inspector explains the restriction and offers compatible size editing. **Move visual contents** appears when the editor finds an eligible inner artwork container. This moves the artwork and leaves the original ability slot in place. The gameplay tap area may stay in the original slot. **Entire container** lets you deliberately select and move an editable bar. Separate or ambiguous objects remain available for explicit selection and grouping.
+
+**Arrange complete controls.** Turn on **Multi**, select four movable abilities, and open **Arrange** in Quick Edit. Choose **Grid** with two columns, adjust the gaps and review the preview, then tap **Apply** and **Save**. Drag the resulting selection together to place it where your finger can reach. A single Apply is one Undo step. For a managed ability, select **Entire container** and open **Arrange** if the existing bar supports it. A managed edit affects the whole bar and availability depends on its layout, space, and restrictions. [Fixture and compatibility checks](docs/TESTING.md)
 
 Aspect lock preserves proportions. Advanced options show compatibility limits for the selected target. Resizing normally has a 16-unit floor per axis. An authored dimension already below that floor can grow from its original size. The grid starts on and snapping starts off, with alignment guides available in either mode.
 
@@ -149,7 +151,7 @@ Each layer reports separate support for movement, resizing, and appearance. A si
 
 Supported scope is accessible, compatible PlayerGui descendants. Some layout constraints, automatic sizing, scrolling transforms, rotations, dynamic game scripts, protected controls, or ambiguous identities cannot be edited safely. Jump and joystick names are priority hints, not a guarantee. Built-in visual resizing remains **unverified functionally** until real touch-region checks pass.
 
-Settings contains capability results and an expandable bounded diagnostic log for startup, element matching, saves, recovery, and skipped operations. Keep logs free of private profile contents. Optional update checks retrieve trusted GitHub release metadata in the background; they never download/execute replacement code. If no release/network is available, use the repository's Releases page and replace your local script manually.
+The selected control’s details show its live bounds, layout controller and supported operations. Copy the report when diagnosing a specific ability. Settings has session diagnostics for startup, matching and storage. Optional update checks retrieve GitHub release metadata in the background. Use the repository's Releases page to replace your local script manually.
 
 ## Build and tests
 
@@ -167,7 +169,7 @@ Use [`studio/TestHUD.client.lua`](studio/TestHUD.client.lua) for controlled rend
 
 ## Maintainer overview
 
-- `src/Util.lua`, `Geometry.lua`, `Identity.lua`, `History.lua`, `Config.lua`: pure validation, calculations, matching, and transactions.
+- `src/Util.lua`, `Geometry.lua`, `Arrangement.lua`, `Identity.lua`, `History.lua`, `Config.lua`: pure validation, geometry, matching, and transactions.
 - `src/Discovery.lua`, `Transform.lua`: accessible GUI discovery, compatibility, original baselines, and reversible properties.
 - `src/Capabilities.lua`, `Storage.lua`, `Profiles.lua`: actual capability checks, validated storage, hierarchy, and preview management.
 - `src/UI.lua`, `UILayout.lua`, `Input.lua`, `Coordinates.lua`: responsive editing surfaces, selection overlay, owned touch/mouse gestures, and screen-coordinate boundaries.
@@ -175,4 +177,4 @@ Use [`studio/TestHUD.client.lua`](studio/TestHUD.client.lua) for controlled rend
 - `tools/`, `tests/`, `studio/`, `docs/`: deterministic packaging, automated checks, controlled HUD, and verification instructions.
 
 See the [mobile rescue audit](docs/MOBILE_RESCUE.md), [architecture](docs/ARCHITECTURE.md), and [V2 audit](docs/AUDIT.md).
-See the [V3.6.0 release changes](docs/CHANGELOG.md#v360), [project knowledge](docs/PROJECT_KNOWLEDGE.md), or [Second Brain handoff](docs/SECOND_BRAIN_HANDOFF.md).
+See the [V3.7.0 release changes](docs/CHANGELOG.md#v370), [project knowledge](docs/PROJECT_KNOWLEDGE.md), or [Second Brain handoff](docs/SECOND_BRAIN_HANDOFF.md).

@@ -48,6 +48,19 @@ For V3.2.0, start or skip the practice tutorial before editing the game HUD. On 
 
 The fixture does not call Humanoid.Jump, move a character, or use Roblox's internal control implementation. Passing it does not prove the effective touch region of Roblox's built-in jump button or joysticks.
 
+### Complete arrangement workflow
+
+Use a Roblox Studio test place you own. Do the following on a short landscape touch viewport, then repeat at least the selection, preview and cancel checks in portrait.
+
+1. Tap **6-finger** to show **Free** in the controlled fixture. The button cycles through **Free**, **Grid**, **Row**, **Column**, **Wrap**, and off. Tap a badge, icon and caption in different attempts and confirm they each select the corresponding whole ability. Move one freely positioned ability on its own. With the editor closed, activate it at the destination and then try the former location. Record both results and confirm neighbors still activate.
+2. Select the four freely positioned abilities. Open **Arrange**. Preview a two-column grid and change horizontal and vertical spacing. Watch for readable passive outlines, stable original controls and selection scope, and an accessible Apply. Cancel once and compare every original position. Reopen and Apply. Confirm two rows, consistent order, supported dimensions, and one undo/redo step for the whole arrangement.
+3. Place Ultimate near the ability block. Where supported, position joystick, Jump, Block, Dash and Punch individually and leave right-thumb camera room. For the reference order, the upper row is Sub Zero then Ice Javelin, and the lower row is Frost Counter then Frost Burst. Fixture control names can differ. Keep shoulder-trigger setup manual and test it independently of the editor.
+4. Compare a free arrangement with the separately chosen compatible existing grid or a list slot. Confirm a managed slot does not accept a free drag. A container-level reflow must make its full affected set clear. Where a mode is unavailable, inspect the reason, verify no unrequested container or artwork movement, and check that the prior layout is preserved.
+5. Verify native input with **Done** after each change. Record results separately for freely positioned complete controls, existing managed layout changes, and artwork-only movement. An artwork-only move should leave the original mock tap region in place. Compare activation at the former and visible new positions whenever they are disjoint.
+6. Save, close, reopen and run **Recreate**. Check that complete controls and supported layout properties return to their expected arrangement. Rotate and check the separate profile context. Use Undo and Redo and return to the original state with **Reset All Changes**. Confirm the original positions, visibility, layout properties, empty selection and clean outlines. Reopen again in the same orientation to verify the accepted checkpoint.
+
+Log fixture case, actual property controller, requested and resulting rectangles, verification state, and functional activation at old and new positions. Mock source-derived geometry and Studio Device Simulator can describe placement. Physical touch dispatch and the named live experience need separate legitimate tests. [Engine-layout research](REFERENCE-DESIGN.md#layout-ownership-for-arrangement)
+
 ## Visual run
 
 Capture landscape first. Record the launcher with the editor closed, then the toolbar before selection and Quick Edit with the jump control selected. Hide or move Quick Edit and capture access to a previously covered control. Inspect selection alignment, label readability, button spacing and the complete size controls at 640×360 and on a notched profile.

@@ -11,7 +11,7 @@ local icons = {
     dragPanel = "grip", collapse = "chevron-left", help = "circle-help", select = "mouse-pointer-2", layers = "layers",
     selectThrough = "eye", selectionScope = "layers", wholeControl = "mouse-pointer-2", individualLayer = "layers",
     entireContainer = "group", visualContents = "layers", ignore = "eye-off", move = "move", size = "scaling", rotate = "rotate-cw", opacity = "droplet",
-    groups = "group", quickGroup = "group", save = "save", done = "check", undo = "undo", redo = "redo",
+    groups = "group", quickGroup = "group", arrange = "grid-2x2", save = "save", done = "check", undo = "undo", redo = "redo",
     resetElement = "rotate-ccw", resetAll = "rotate-ccw", compatibility = "info", diagnostics = "info",
 }
 local function action(id, label, how, effect, note)
@@ -70,6 +70,8 @@ Reference.sections = {
     {title = "Groups", icon = "group", items = {
         action("groups", "Groups", "Open Groups to return to a named set of controls or manage its members.", selection),
         action("multi", "Multi-select", "Turn on Multi and tap controls to add or remove them from the selection.", selection),
+        action("arrange", "Arrange controls", "Turn on Multi, tap four complete controls, and choose Arrange. Choose Grid with two columns, adjust the gaps, and review the preview before Apply.", draft,
+            "For a managed ability, select its entire bar to see supported layouts. A managed layout affects its whole row or grid."),
         action("siblings", "Select siblings", "Select a control and use Select Siblings to select other compatible children of the same container.", selection),
         action("quickGroup", "Quick Group", "Turn on Multi, select two or more controls, then choose Quick Group in Groups.", draft,
             "A group can include unrelated controls, such as Jump and an ability. It moves them together without changing the game's hierarchy."),
@@ -96,7 +98,7 @@ Reference.sections = {
         action("draft", "Recover an unsaved draft", "Open a matching recovery draft as a preview. Apply it to work on it or Cancel without changing the checkpoint.", session),
         action("remap", "Remap a missing control", "Choose an unmatched saved entry, then select a compatible replacement and confirm Remap.", draft),
         action("settings", "Settings", "Adjust grid, snapping, launcher, shortcuts, and other editor options.", editor),
-        action("diagnostics", "Diagnostics", "Open Diagnostics to see storage results, compatibility and observed problems.", editor),
+        action("diagnostics", "Diagnostics", "Open the selected control’s details to copy its bounds, layout ownership and compatibility. Settings also has session diagnostics.", editor),
         action("startup", "Automatic startup", "Follow the separate startup instructions for your supported environment and verify after reopening Roblox.", "Keeps existing saved profiles."),
     }},
 }

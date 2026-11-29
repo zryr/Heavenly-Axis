@@ -63,7 +63,12 @@ local function template(discovery, record)
     end
     if output.actions > 1 or output.text == 0
         or output.image == 0 and (output.actions == 0 or #(record.childKeys or EMPTY) < 2) then return nil end
+    output.nodes = current
     return output
+end
+
+local function visualContainer(class)
+    return class == "Frame" or class == "CanvasGroup" or class == "ImageLabel"
 end
 
 local function similar(a, b)
@@ -82,7 +87,7 @@ end
 
 local function repeatedControl(discovery, record, bounds)
     local class = record.object.ClassName
-    if class ~= "Frame" and class ~= "CanvasGroup" and class ~= "ImageLabel" then return false end
+    if not visualContainer(class) then return false end
     if not compact(record, bounds, true) then return false end
     local owner = parent(discovery, record)
     if not owner or #(owner.childKeys or EMPTY) < 2 then return false end
@@ -106,6 +111,33 @@ local function repeatedControl(discovery, record, bounds)
         end
     end
     return false
+end
+
+local function inside(object, ancestor)
+    while object do
+        if object == ancestor then return true end
+        object = object.Parent
+    end
+    return false
+end
+
+local function standaloneWrapper(discovery, record, bounds)
+    if not visualContainer(record.object.ClassName) or #(record.childKeys or EMPTY) < 2 or not compact(record, bounds, true) then return false end
+    local shape = template(discovery, record)
+    local action = shape and shape.action
+    if not action or not action.interactive then return false end
+    local actionBounds = Coordinates.rect(action.object)
+    if not actionBounds or not canEnclose(bounds, actionBounds) or area(actionBounds) < area(bounds) * 0.55 then return false end
+    local separateArtwork = false
+    for _, item in ipairs(shape.nodes) do
+        local layer = item[1]
+        if layer ~= record and discovery:_painted(layer) then
+            local art = Coordinates.rect(layer.object)
+            if art and not canEnclose(bounds, art) then return false end
+            if not inside(layer.object, action.object) then separateArtwork = true end
+        end
+    end
+    return separateArtwork and shape or false
 end
 
 local function inferName(discovery, whole)
@@ -156,7 +188,7 @@ end
 function ControlScopes.resolve(discovery, layer, point, repeated)
     if not layer then return {current = "layer"} end
     local inner = Coordinates.rect(layer.object)
-    local record, whole, action, actionBounds = layer, nil, nil, nil
+    local record, whole, action, actionBounds, wrapper = layer, nil, nil, nil, nil
     for depth = 1, MAX_LEVELS do
         if not record then break end
         local bounds = depth == 1 and inner or Coordinates.rect(record.object)
@@ -166,17 +198,19 @@ function ControlScopes.resolve(discovery, layer, point, repeated)
             if actionable and not action then action, actionBounds = record, bounds end
             local matching = repeated and repeated[record.key]
             if matching == nil then
-                matching = repeatedControl(discovery, record, bounds)
+                local regular = repeatedControl(discovery, record, bounds)
+                matching = regular or standaloneWrapper(discovery, record, bounds)
+                if regular then matching.repeats = true end
                 if repeated then repeated[record.key] = matching end
             end
             if matching and (not action or action == record or matching.action == action and area(actionBounds) >= area(bounds) * 0.35) then
-                whole = record
-                break
+                if matching.repeats then whole = record; break end
+                wrapper = wrapper or record
             end
         end
         record = parent(discovery, record)
     end
-    whole = whole or action
+    whole = whole or wrapper or action
     if whole then
         inferName(discovery, whole)
         return {current = whole == layer and "whole" or "layer", whole = whole, layer = whole ~= layer and layer or nil,
@@ -221,6 +255,65 @@ local function clippingAncestor(discovery, record)
         ancestor = ancestor.Parent
     end
     return false
+end
+
+local function positionRejected(record)
+    local failure = record.lastFailure
+    return failure and failure.kind == "geometry" and failure.fields and failure.fields.position
+end
+
+local function adjacentArt(discovery, record, bounds)
+    local owner = parent(discovery, record)
+    if not owner then return false end
+    local boundsArea = area(bounds)
+    for index, key in ipairs(owner.childKeys or EMPTY) do
+        if index > MAX_PEERS then break end
+        local peer = discovery.records[key]
+        if peer and peer ~= record and SmartLayers.decorative(peer) and peer.object.Visible ~= false and discovery:_painted(peer) then
+            local peerBounds = Coordinates.rect(peer.object)
+            local overlap = Coordinates.intersection(bounds, peerBounds)
+            if overlap and area(peerBounds) <= boundsArea * 2 and area(overlap) >= math.min(boundsArea, area(peerBounds)) * 0.5 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function ControlScopes.arrangementReason(discovery, record, scopes)
+    if record.descriptor.ambiguous then return "Choose a uniquely identified control." end
+    if record.locked then return "Unlock this control before arranging it." end
+    if not scopes or scopes.whole ~= record then return "Select the whole control before arranging it." end
+    if record.builtin == "DynamicThumbstickFrame" then return "The dynamic joystick is a touch zone and cannot join this arrangement." end
+    local move = record.capabilities and record.capabilities.move
+    if not move or not move.supported then
+        return record.layoutController and "The parent layout sets this control's position."
+            or (move and move.reason or "This control cannot move independently.")
+    end
+    if move.experimental or positionRejected(record) then return "This control's independent movement could not be confirmed." end
+    if clippingAncestor(discovery, record) then return "A clipping container could hide this control after it is arranged." end
+    local bounds = Coordinates.rect(record.object)
+    if not bounds or not discovery:_visible(record, bounds) then return "This control is hidden or has no usable geometry." end
+    if adjacentArt(discovery, record, bounds) then return "This control may have separate artwork. Select its complete container first." end
+
+    local queue, index, inspected, actions = {record}, 1, 1, 0
+    while queue[index] do
+        local current = queue[index]
+        index = index + 1
+        if current.locked then return "A layer inside this control is locked." end
+        if current.interactive then actions = actions + 1 end
+        if actions > 1 or current.object.ClassName == "ScrollingFrame" then
+            return "This selection contains separate interactive controls. Select them individually."
+        end
+        for _, key in ipairs(current.childKeys or EMPTY) do
+            inspected = inspected + 1
+            if inspected > MAX_VISUAL_LAYERS then return "This control has too many layers to verify as one arrangement item." end
+            local child = discovery:get(key)
+            if not child then return "The control hierarchy changed. Reopen Layers and select it again." end
+            queue[#queue + 1] = child
+        end
+    end
+    return nil
 end
 
 function ControlScopes.abilityMovement(discovery, whole)
@@ -287,8 +380,7 @@ function ControlScopes.abilityMovement(discovery, whole)
                 result.visualReason = "The artwork layer is ambiguous, locked, or ignored."
             elseif not move or not move.supported or move.experimental then
                 result.visualReason = "The game controls the artwork layer's position."
-            elseif record.lastFailure and record.lastFailure.kind == "geometry" and record.lastFailure.fields
-                and record.lastFailure.fields.position then
+            elseif positionRejected(record) then
                 result.visualReason = "The artwork did not move as requested during the last verified adjustment."
             elseif bounds and bounds.w > 0 and bounds.h > 0 and discovery:_visible(record, bounds) then
                 result.visual = record

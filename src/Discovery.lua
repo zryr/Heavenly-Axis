@@ -301,18 +301,19 @@ function Discovery:_schedule()
     if task and task.delay then task.delay(0.08, run) else run() end
 end
 
-function Discovery:_presentation(reclassify)
+function Discovery:_presentation(reclassify, layoutChanged)
     if self.destroyed or self.queued then return end
     self.classificationPending = self.classificationPending or reclassify
+    self.layoutPresentationPending = self.layoutPresentationPending or layoutChanged
     if self.presentationQueued then return end
     self.presentationQueued = true
     local function run()
         self.presentationQueued = false
-        local reclassifyPending = self.classificationPending
-        self.classificationPending = nil
+        local reclassifyPending, layoutPending = self.classificationPending, self.layoutPresentationPending
+        self.classificationPending, self.layoutPresentationPending = nil, nil
         if not self.destroyed and not self.queued then
             if reclassifyPending then self.classificationRevision = self.classificationRevision + 1 end
-            self:_notify("presentation")
+            self:_notify(layoutPending and "layout" or "presentation")
         end
     end
     if task and task.delay then task.delay(0.04, run) else run() end
@@ -344,7 +345,7 @@ function Discovery:_watch(object, childCache, modifier)
             self:_invalidateModifier(previous, modifier)
             self:_invalidateModifier(parent, modifier)
             connections.modifierParent = parent
-            self:_presentation(true)
+            self:_presentation(true, modifier == "layout")
         end)
         if modifier == "scale" then
             local valid = Util.finite(object.Scale) and object.Scale > 0
@@ -512,7 +513,7 @@ function Discovery:start(onChanged)
         self:_invalidateModifier(parent, modifier)
         if modifier then
             self:_watch(object, nil, modifier)
-            self:_presentation(true)
+            self:_presentation(true, modifier == "layout")
         else self:_schedule() end
     end)
     self.connections[#self.connections + 1] = self.root.DescendantRemoving:Connect(function(object)
@@ -530,7 +531,7 @@ function Discovery:start(onChanged)
         end
         disconnectAll(connections)
         self.objectConnections[object] = nil
-        if modifier then self:_presentation(true) else self:_schedule() end
+        if modifier then self:_presentation(true, modifier == "layout") else self:_schedule() end
     end)
     self.log("Discovery limited to accessible on-screen PlayerGui objects")
     self:refresh()
@@ -860,6 +861,137 @@ function Discovery:controlLayers(key)
     return ControlScopes.layers(self, self:get(key))
 end
 
+function Discovery:arrangementRoots(keys)
+    if type(keys) ~= "table" or #keys == 0 then return nil, "Select complete controls to arrange." end
+    local records, chosen = {}, {}
+    for _, key in ipairs(keys) do
+        local record = self:get(key)
+        if not record then return nil, "A selected control is no longer available." end
+        if chosen[record.object] then return nil, "Select each control only once." end
+        records[#records + 1], chosen[record.object] = record, true
+    end
+    local repeated = {}
+    for _, record in ipairs(records) do
+        local ancestor = record.object.Parent
+        while ancestor and ancestor ~= self.root do
+            if chosen[ancestor] then return nil, "Select either a control or its parent, not both." end
+            ancestor = ancestor.Parent
+        end
+        self:_classify(record)
+        local scopes = ControlScopes.resolve(self, record, nil, repeated)
+        local reason = ControlScopes.arrangementReason(self, record, scopes)
+        if reason then return nil, reason end
+    end
+    return records
+end
+
+function Discovery:meaningfulLayers(selectedKeys, records)
+    if self.meaningfulRevision ~= self.revision or records and self.meaningfulSource ~= records then
+        records = records or self:list("all")
+        local meaningful, repeated = {}, {}
+        for _, record in ipairs(records) do
+            local object = record.object
+            local visible = record.visibility == "visible" or record.visibility == "container"
+            local faded = record.visibility == "transparent" and record.originalOpacityPaint
+            local fadedGroup = object.ClassName == "CanvasGroup" and object.Visible and (object.GroupTransparency or 0) >= 1
+                and record.capabilities and record.capabilities.opacityContents.supported
+            if record.locked then meaningful[record.key] = true end
+            if not record.ignored and (visible or faded or fadedGroup) then
+                local decor = SmartLayers.decorative(record)
+                local control = record.builtin or record.interactive or SmartLayers.actionable(record)
+                if control or decor or #(record.childKeys or EMPTY) > 1 then
+                    local scope = ControlScopes.resolve(self, record, nil, repeated)
+                    local whole = scope.whole
+                    if whole and not whole.ignored then meaningful[whole.key] = true
+                    elseif (visible and decor and (SmartLayers.hasImage(object) or SmartLayers.hasText(object))) or fadedGroup
+                        or (scope.current == "container" and visible) then
+                        meaningful[record.key] = true
+                    end
+                end
+            end
+        end
+        self.meaningfulRevision, self.meaningfulSource, self.meaningfulKeys = self.revision, records, meaningful
+    end
+    local base, result = self.meaningfulKeys or EMPTY, nil
+    for _, key in ipairs(selectedKeys or EMPTY) do
+        if not base[key] and self.records[key] then
+            if not result then
+                result = {}
+                for member in pairs(base) do result[member] = true end
+            end
+            result[key] = true
+        end
+    end
+    return result or base
+end
+
+local layoutFields = {
+    UIGridLayout = {"FillDirectionMaxCells", "CellSize", "CellPadding"},
+    UIListLayout = {"Wraps", "HorizontalFlex", "VerticalFlex", "ItemLineAlignment", "Padding"},
+    UITableLayout = {"FillEmptySpaceColumns", "FillEmptySpaceRows", "Padding"},
+}
+
+local function layoutDetails(discovery, record, scopes)
+    local layout = record.layoutController
+    local target = "layer"
+    if not layout then layout, target = discovery:_metadata(record.object).layout, "contents" end
+    if not layout and scopes.whole then layout, target = scopes.whole.layoutController, "whole" end
+    if not layout then return nil end
+    local properties = {}
+    local function read(names)
+        for _, name in ipairs(names) do
+            local ok, value = pcall(function() return layout[name] end)
+            if ok and value ~= nil then
+                local kind = type(value)
+                if kind == "userdata" then properties[name] = tostring(value)
+                elseif kind == "string" or kind == "number" or kind == "boolean" then properties[name] = value end
+            end
+        end
+    end
+    read({"FillDirection", "SortOrder", "HorizontalAlignment", "VerticalAlignment"})
+    read(layoutFields[layout.ClassName] or EMPTY)
+    return {name = layout.Name, class = layout.ClassName, properties = properties, target = target}
+end
+
+function Discovery:controlDiagnostic(key)
+    local record = self:get(key)
+    if not record then return nil end
+    self:_classify(record)
+    local scopes = ControlScopes.resolve(self, record)
+    local movement = self:abilityMovement(key, true)
+    local rect, path, modifiers = Coordinates.rect(record.object), {}, {}
+    if rect then
+        local device = self:_deviceArea()
+        local shown = self:_visible(record, rect)
+        local clipped = shown and self:_clip(record, visualBounds(rect, rotation(record.object)), device) or nil
+        self:_inspectPresentation(record, shown, clipped, device)
+    end
+    for _, segment in ipairs(record.descriptor.path) do path[#path + 1] = segment.name end
+    local object = record.object
+    for _ = 1, 6 do
+        if not object or object == self.root or object == record.screen then break end
+        if self.byObject[object] then
+            for modifier, kind in pairs(self:_metadata(object).modifiers or EMPTY) do
+                if kind == "scale" or kind == "flex" or kind == "constraint" then
+                    modifiers[#modifiers + 1] = modifier.ClassName .. " on " .. object.Name
+                end
+            end
+            if flexValue(object.AutomaticSize) then modifiers[#modifiers + 1] = "Automatic Size on " .. object.Name end
+        end
+        object = object.Parent
+    end
+    table.sort(modifiers)
+    local operations = {}
+    for operation, capability in pairs(record.capabilities) do operations[operation] = capability end
+    local reason = ControlScopes.arrangementReason(self, record, scopes)
+    operations.arrange = {supported = reason == nil, reason = reason}
+    return {name = record.displayName, rawName = record.object.Name, class = record.object.ClassName, path = path,
+        rect = rect, scope = scopes.current, layout = layoutDetails(self, record, scopes), modifiers = modifiers,
+        operations = operations, visibility = record.visibility, lastFailure = record.lastFailure,
+        appearance = "unverified", touch = "unverified", artwork = movement and movement.visual and movement.visual.displayName,
+        artworkReason = movement and movement.visualReason}
+end
+
 function Discovery:abilityMovement(key, refresh)
     local scopes = self:controlScopes(key)
     local whole = scopes and scopes.whole
@@ -939,6 +1071,7 @@ function Discovery:destroy()
     for _, connections in pairs(self.objectConnections) do disconnectAll(connections) end
     self.connections, self.objectConnections, self.records, self.byObject = {}, {}, {}, {}
     self.ordered, self.metadata, self.siblingOrder, self.containerNames, self.containerSiblings = {}, {}, {}, {}, {}
+    self.meaningfulSource, self.meaningfulKeys = nil, nil
     self.onChanged = nil
 end
 

@@ -1,4 +1,35 @@
-# V3.6.0 verification
+# V3.7.0 verification
+
+## Acceptance target and recording provenance
+
+The supplied RedMagic reference defines a desired composition. It calls for joystick access on the left, a compact 2 × 2 ability block on the upper left, Ultimate or Awakening nearby, Jump and Block on the right, and open right-thumb camera space. Dash and Punch can be positioned as compatible controls for the device's existing manual shoulder triggers. Decorative labels and lines are outside the HUD acceptance target.
+
+The V3.7 text attachment refers to a new recording. The workspace contains the earlier 124.7-second V3.6 clip, and no distinct V3.7 video file was available. The earlier screen states remain historical evidence. A named whole ability selection and visible parent-layout message establish the editor's reported state. The clip does not establish the exact live hierarchy, functional tap hitboxes, or support for a full Heroes Battlegrounds rearrangement.
+
+## Arrangement scope and evidence
+
+Selection and transformation have separate requirements. Whole control, a specific visual layer, artwork-only movement, moving the container, and changing the container's layout are separate operations. A property write alone is insufficient. Verify the expected geometry and preserve both the original values and the current checkpoint on failure. The authorized controlled fixture and test procedure distinguish a complete control's modeled rectangle, visual-only movement, and native functional input. [Layout ownership research](REFERENCE-DESIGN.md#layout-ownership-for-arrangement) · [Arrangement protocol](TESTING.md#complete-arrangement-workflow)
+
+| Path | Verified result |
+| --- | --- |
+| Independent complete controls | The bundled fixture selects one composite by its icon, drags it independently, selects four, previews without writes, and applies a 2 × 2. The original GuiButton callback responds at the relocated rectangle under mock hit routing. The test also positions Ultimate, Dash, Block and Punch, saves, reopens, restores recreated objects, and resets. |
+| Existing UIGridLayout | The bundled managed fixture starts with four columns and reaches two columns and two rows by changing the existing layout. It verifies cell sizes, gaps and observed geometry. The original Positions and Sizes on child objects are preserved. |
+| Existing plain UIListLayout | The bundled managed fixture turns wrapping on when four equal-sized items fit as two per row with shared spacing. The width and spacing determine the row break. Flex, constraints incompatible with reliable reflow, and competing layout owners are blocked. |
+| Undo and interruption | Managed Undo, Redo, Reset Element, Reset All, exact recreated restoration, stale preview, viewport cancellation, roster changes, competing layout changes and geometry rollback are covered. A failed reflow retains the last valid arrangement and adds no history entry. |
+
+The six-finger composition is feasible in the representative fixture. Its exact feasibility in Heroes Battlegrounds remains unknown. Establish the live input path and determine whether the existing bar can reflow in the available space. Check real ability activation at the new and former positions, effective jump and joystick regions, manual shoulder-trigger reach, right-thumb camera space, and Android frame timing. [Native verification procedure](TESTING.md#complete-arrangement-workflow)
+
+## Executed V3.7 checks
+
+- **Passed** 17 Lua 5.4 suites with 1,739 checks and 43 syntax checks. Luau 0.728 compiled 61 files. The free bundled workflow includes 36 checks and the managed workflow includes 29.
+- **Passed** deterministic rebuilds. `Source` and `dist/HeavenlyAxis.lua` both contain 780,553 bytes. Axium 0.2.0 and its showcase rebuild independently at 71,360 and 80,158 bytes. The pinned check reproduces all 75 Lucide glyphs.
+- **Reviewed** the generated editor's mock geometry across five viewports. At 640 × 360, the review exposed an initially hidden arrangement summary and Layers controls that pushed the first result below the fold. The final bundle moves the summary before the controls and combines Layers search and filters in one row. The showcase executed the actual Axium stepper and verified its callback. [Editor and Arrange](visual-qa-v3.7.png) · [Workspace and Guided Tour](visual-qa-workspace-v3.7.png) · [Axium 0.2.0 showcase](axium-showcase-v0.2.png)
+
+## Performance
+
+The 960 × 440 test double indexes 12 composite ability buttons with four visible children each. The default Layers view shows 12 meaningful controls in V3.7 instead of 60 individual entries in V3.6. Selecting another listed control retains existing row instances. Eight reopen cycles stabilize after selection and Destroy releases all connections. The idle editor has 1,363 descendants and 379 connections, compared with 1,351 and 378 before the change. With Layers open, it has 2,131 descendants and 403 connections, compared with 2,104 and 405. These counts describe the test double. Drag and pinch retain 2,560 alignment and scale passes per 5,120 input samples in the existing Lua benchmark. Wall-clock timings varied between runs. Android frame time remains unmeasured.
+
+## V3.6.0 baseline
 
 ## Recording and supported ability edits
 

@@ -1,5 +1,6 @@
 -- An isolated practice canvas uses the editor's pointer controller without any real HUD or profile references.
 local Axium = require("axium/Axium")
+local Arrangement = require("Arrangement")
 local Coordinates = require("Coordinates")
 local Geometry = require("Geometry")
 local Input = require("Input")
@@ -25,7 +26,7 @@ local rotateJump = lesson("rotate", "Turn a control", "rotate", "Drag the curved
 local fadeJump = lesson("opacity", "Fade a control", "opacity", "Move the Opacity slider. Element only fades the control itself. Include contents also fades supported visuals inside it. Find a fully faded control through Layers.",
     "You changed the practice control's visible opacity.", {"opacity"})
 local save = lesson("finish", "Save and return to play", "save",
-    "Save keeps your edits when storage is available. Done returns to play, and the Axis mark reopens the editor. Help covers separate automatic startup setup.",
+    "Save keeps your edits when storage is available. Done returns to play. The Guided Tour lets you practice Arrange. Help covers separate automatic startup setup.",
     nil, {"save", "done"})
 
 local quick = {
@@ -52,6 +53,8 @@ local tour = {
     {6, lesson("reset", "Restore original settings", "resetElement", "Reset this practice control. Reset All Changes previews the affected edits. Reset Editor Layout moves only Heavenly Axis panels. Safe Mode suspends saved adjustments and keeps your profiles.", "Practice values restored. Saved profiles were left alone.")},
     {7, lesson("compatibility", "Managed positions", "compatibility", "Try dragging an ability in the bar. Its assigned slot stays put. Move visual contents to shift its appearance, or Select entire bar to move the layout together.",
         "You moved an ability's visuals independently and moved the entire bar. Only the bar move carried the original slots.", {"quickEdit"})},
+    {7, lesson("arrange", "Make a 2×2 grid", "arrange", "Tap Multi and select all four practice abilities. Preview the grid, then apply it. In the editor, use Save to keep an arrangement.",
+        "All four complete abilities moved into a grid. Their numbers, icons and labels came with them.")},
     {7, save},
 }
 
@@ -61,12 +64,14 @@ local layer = 89
 local Design, Lucide = Axium.Theme, Axium.Icon
 local C, F, T = Design.colors, Design.font, Design.text
 local touch = Design.touch.minimum
-local abilityNames = {"Dash", "Guard", "Burst"}
-local abilityIcons = {"move", "shield", "zap"}
+local abilityNames = {"Dash", "Guard", "Burst", "Leap"}
+local abilityIcons = {"move", "shield", "zap", "arrow-up"}
 local abilityParts = {"Badge", "Icon", "Label", "Overlay"}
 local scopeNames = {whole = "Whole control", layer = "Individual layer", container = "Entire container", visual = "Visuals only"}
 local scopeModes = {"whole", "layer", "container"}
 local managedHelp = "The bar sets where this ability sits. Move visual contents can shift its appearance. Select entire bar to move all the slots."
+local function abilityCount(lesson) return lesson.id == "arrange" and 4 or 3 end
+local function abilityLesson(lesson) return lesson.id == "scope" or lesson.id == "compatibility" or lesson.id == "arrange" end
 local function make(class, props, parent)
     local object = Axium.make(class, props, parent)
     if object:IsA("GuiObject") then object.Selectable = false end
@@ -165,17 +170,19 @@ function Onboarding:_abilityPart(key, name, scope, parentKey, depth, color, capt
 end
 
 function Onboarding:_mountAbilities()
-    self:_abilityPart("AbilityBar", "Ability bar", "container", nil, 3, C.raised)
-    for index, name in ipairs(abilityNames) do
+    if not self.targets.AbilityBar then self:_abilityPart("AbilityBar", "Ability bar", "container", nil, 3, C.raised) end
+    for index = 1, abilityCount(self.lesson) do
         local key = "Ability" .. index
-        local visuals = key .. "Visuals"
-        self:_abilityPart(key, name, "whole", "AbilityBar", 4, C.control)
-        self:_abilityPart(visuals, name, "visual", key, 5)
-        self:_abilityPart(key .. "Badge", name .. " number", "layer", visuals, 6, C.ink, tostring(index))
-        self:_abilityPart(key .. "Icon", name .. " icon", "layer", visuals, 6, nil, nil, abilityIcons[index])
-        self:_abilityPart(key .. "Label", name .. " label", "layer", visuals, 6, nil, name)
-        self:_abilityPart(key .. "Overlay", name .. " accent", "layer", visuals, 6, C.cyan)
-        self.targets[key .. "Overlay"].object.BackgroundTransparency = .55
+        if not self.targets[key] then
+            local name, visuals = abilityNames[index], key .. "Visuals"
+            self:_abilityPart(key, name, "whole", "AbilityBar", 4, C.control)
+            self:_abilityPart(visuals, name, "visual", key, 5)
+            self:_abilityPart(key .. "Badge", name .. " number", "layer", visuals, 6, C.ink, tostring(index))
+            self:_abilityPart(key .. "Icon", name .. " icon", "layer", visuals, 6, nil, nil, abilityIcons[index])
+            self:_abilityPart(key .. "Label", name .. " label", "layer", visuals, 6, nil, name)
+            self:_abilityPart(key .. "Overlay", name .. " accent", "layer", visuals, 6, C.cyan)
+            self.targets[key .. "Overlay"].object.BackgroundTransparency = .55
+        end
     end
 end
 
@@ -299,7 +306,10 @@ function Onboarding:_mount()
         else self:_describe("Tap Multi, then tap both practice controls before grouping them.") end
     end)
     for _, button in ipairs({self.chooseOverlay, self.multi}) do button.Size = UDim2.new(.5, -3, 1, 0) end
-    for _, button in ipairs({self.chooseJump, self.group}) do
+    self.arrangePractice = self:_button(self.controls, "PracticeArrange", "Preview 2×2", true, function()
+        self:_practiceArrange()
+    end)
+    for _, button in ipairs({self.chooseJump, self.group, self.arrangePractice}) do
         button.Position, button.Size = UDim2.new(.5, 3, 0, 0), UDim2.new(.5, -3, 1, 0)
     end
     self.selectionScopeButtons = {}
@@ -366,7 +376,9 @@ function Onboarding:_drawTools()
     self.resetButton.Visible = id == "reset"
     self.layers.Visible = id == "layers" and not self.layerPicker
     self.chooseOverlay.Visible, self.chooseJump.Visible = self.layerPicker == true, self.layerPicker == true
-    self.multi.Visible, self.group.Visible = id == "group", id == "group"
+    self.multi.Visible, self.group.Visible = id == "group" or id == "arrange", id == "group"
+    self.arrangePractice.Visible = id == "arrange"
+    self.arrangePractice.Text = self.lessonComplete and "Applied" or (self.practiceArrangePlan and "Apply 2×2" or "Preview 2×2")
     for scope, button in pairs(self.selectionScopeButtons) do
         button.Visible = id == "scope"
         local active = self.scopeMode == scope
@@ -374,6 +386,51 @@ function Onboarding:_drawTools()
     end
     self.selectBar.Visible, self.selectVisuals.Visible = id == "compatibility", id == "compatibility"
     self.selectVisuals.Text = self.visualPractice and "Back to whole" or "Move visual contents"
+end
+
+function Onboarding:_drawArrangePreview()
+    local ghosts = self.practiceArrangeMarks
+    local plan = self.lesson.id == "arrange" and self.practiceArrangePlan
+    if plan and not ghosts then
+        ghosts = {}
+        for i = 1, #plan.rects do
+            local ghost = make("Frame", {Name = "PracticeGridPreview", BackgroundTransparency = 1,
+                Active = false, ZIndex = layer + 9}, self.canvas)
+            pcall(function() ghost.Interactable = false end)
+            Design.round(ghost, Design.radius.control)
+            Design.stroke(ghost, C.cyan, 1.75, .25)
+            ghosts[i] = ghost
+        end
+        self.practiceArrangeMarks = ghosts
+    end
+    for i, ghost in ipairs(ghosts or {}) do
+        ghost.Visible = plan ~= nil and plan ~= false
+        if plan then place(ghost, plan.rects[i]) end
+    end
+end
+
+function Onboarding:_practiceArrange()
+    if self.lessonComplete then return end
+    local keys, rects = self.app.selection, {}
+    if #keys ~= 4 then
+        self:_describe("Turn on Multi and select all four complete abilities.")
+        return
+    end
+    local plan = self.practiceArrangePlan
+    if plan then
+        self.app:beginGesture("Arrange controls")
+        self.app:updateGesture(plan.rects, keys)
+        self.app:endGesture()
+        self:_completeLesson()
+    else
+        for index, key in ipairs(keys) do rects[index] = self.rects[key] end
+        local nextPlan, reason = Arrangement.plan(rects, {mode = "grid", columns = 2, gapX = 8, gapY = 8}, self.rects.AbilityBar)
+        if not nextPlan then self:_describe(reason); return end
+        self.practiceArrangePlan = nextPlan
+        self:_describe("The outlines show the four new positions. Tap Apply 2×2 to move the abilities.")
+    end
+    self:_drawTools()
+    self:_drawArrangePreview()
 end
 
 function Onboarding:_showLayers(hits)
@@ -429,6 +486,7 @@ function Onboarding:_select(key, additive)
         if index then table.remove(self.app.selection, index) else self.app.selection[#self.app.selection + 1] = key end
     else self.app.selection = key and {key} or {} end
     if key == "Jump" and self.lesson.id == "select" then self:_completeLesson() end
+    if self.practiceArrangePlan then self.practiceArrangePlan = nil; self:_drawTools() end
     local target = self.targets[key]
     if target and target.scope and self.lesson.id == "scope" then
         self.scopeSeen[target.scope] = true
@@ -462,7 +520,7 @@ function Onboarding:_abilityHits(x, y)
     end
     local bar = self.targets.AbilityBar
     local barHit = Coordinates.contains(self.rects.AbilityBar, x, y)
-    for index in ipairs(abilityNames) do
+    for index = 1, abilityCount(self.lesson) do
         local ability = "Ability" .. index
         if self.scopeMode ~= "layer" and Coordinates.contains(self.rects[ability], x, y) then
             local target = self.scopeMode == "container" and bar or self.targets[ability]
@@ -543,6 +601,7 @@ function Onboarding:_drawTargets()
     self.opacityThumb.Position = UDim2.fromScale(self.opacity / 100, .5)
     self.angleLabel.Text = string.format("%d°", math.floor(self.angle + .5))
     self.opacityLabel.Text = string.format("%d%%", math.floor(self.opacity + .5))
+    self:_drawArrangePreview()
 end
 
 local function relativeRect(child, before, after)
@@ -574,7 +633,7 @@ function Onboarding:_createInput()
     local app = {selection = {}, editing = true, preferences = {aspectLock = true, gridSize = 24}}
     app.discovery = {}
     function app:canvasHits(x, y)
-        if owner.lesson.id == "scope" or owner.lesson.id == "compatibility" then return owner:_abilityHits(x, y) end
+        if abilityLesson(owner.lesson) then return owner:_abilityHits(x, y) end
         local hits, primary = {}, nil
         for _, key in ipairs({"Jump", "Move"}) do
             if Coordinates.contains(owner.rects[key], x, y) then hits[#hits + 1] = owner.targets[key]; primary = primary or owner.targets[key] end
@@ -629,6 +688,7 @@ function Onboarding:_createInput()
         return true
     end
     function app:beginGesture(label)
+        if owner.practiceArrangePlan then owner.practiceArrangePlan = nil; owner:_drawTools() end
         local rects = {}
         for key, rect in pairs(owner.rects) do rects[key] = rect end
         owner.before = {rects = rects, angle = owner.angle, opacity = owner.opacity, label = label}
@@ -749,7 +809,7 @@ function Onboarding:_layout()
     self.shield.Visible = true
     self:_highlightTargets(area)
     local landscape = area.w >= 466 and area.w >= area.h * 1.12
-    local abilities = id == "scope" or id == "compatibility"
+    local abilities = abilityLesson(self.lesson)
     local practice = self.lesson.done ~= nil and area.h >= (landscape and 190 or 278) and (not abilities or area.w >= 226)
     if self.lesson.done and practice ~= self.practiceAvailable and not self.lessonComplete then
         self:_describe(practice and self.lesson.body or "Make more room to try this exercise, or tap Next to continue.")
@@ -814,14 +874,17 @@ function Onboarding:_relocateAbilities(oldCanvas)
         self.rects = placed
         return
     end
+    local count = abilityCount(self.lesson)
+    local arranged = self.lesson.id == "arrange"
     local w = math.min(242, canvas.w - 26)
-    local h = math.min(90, math.floor(canvas.h * .65))
+    local h = arranged and (canvas.h - 10) or math.min(90, math.floor(canvas.h * .65))
     local bar = {x = canvas.x + (canvas.w - w) / 2, y = canvas.y + (canvas.h - h) / 2, w = w, h = h}
     local result = {AbilityBar = bar}
-    local width = (bar.w - 32) / 3
-    for index in ipairs(abilityNames) do
+    local width = (bar.w - (count + 1) * 8) / count
+    local height = arranged and math.min(54, math.floor((bar.h - 16) / 2)) or bar.h - 16
+    for index = 1, count do
         local key = "Ability" .. index
-        local card = {x = bar.x + 8 + (index - 1) * (width + 8), y = bar.y + 8, w = width, h = bar.h - 16}
+        local card = {x = bar.x + 8 + (index - 1) * (width + 8), y = bar.y + (bar.h - height) / 2, w = width, h = height}
         local badgeH = math.min(16, card.h * .30)
         local iconSize = math.min(23, card.h * .40)
         result[key] = card
@@ -837,7 +900,7 @@ end
 function Onboarding:_relocate(oldCanvas)
     local canvas = self.canvasRect
     if not canvas then self.rects = {}; return end
-    if self.lesson.id == "scope" or self.lesson.id == "compatibility" then
+    if abilityLesson(self.lesson) then
         self:_relocateAbilities(oldCanvas)
         self:_drawTargets()
         return
@@ -871,7 +934,10 @@ function Onboarding:layout(area)
     self.area = area
     if not self.active then return end
     if not area or area.w < 160 or area.h < 54 then self:close(); return end
-    if not same(oldArea, area) and self.input then self.input:cancel() end
+    if not same(oldArea, area) and self.input then
+        self.input:cancel()
+        self.practiceArrangePlan = nil
+    end
     self:_layout()
     self:_relocate(oldCanvas)
 end
@@ -883,7 +949,7 @@ function Onboarding:_go(step)
     self.progressByMode[self.mode] = step
     local lesson = self.lesson
     local action = Reference.get(lesson.action)
-    if (lesson.id == "scope" or lesson.id == "compatibility") and not self.targets.AbilityBar then self:_mountAbilities() end
+    if abilityLesson(lesson) then self:_mountAbilities() end
     if self.lessonIcon then self.lessonIcon:Destroy() end
     self.lessonIcon = action.icon and Lucide.mount(self.coach, action.icon,
         {size = 18, color = C.cyan, position = UDim2.fromOffset(14, 35), anchor = Vector2.new(0, 0), zIndex = layer + 3}) or nil
@@ -901,6 +967,7 @@ function Onboarding:_go(step)
     self.angle, self.opacity = lesson.id == "reset" and 28 or 0, lesson.id == "reset" and 55 or 100
     self.scopeMode, self.scopeSeen, self.scopeResized = "whole", {}, false
     self.visualPractice, self.managedAbility, self.practiceBarMoved, self.practiceVisualsMoved = nil, nil, false, false
+    self.practiceArrangePlan = nil
     self.practiceUI.opacityScope, self.scopeButton.Text = "element", "Element only"
     self.sampleRect, self.sampleStart, self.practiceAvailable = nil, nil, nil
     local hasSelection = lesson.id == "move" or lesson.id == "resize" or lesson.id == "rotate" or lesson.id == "opacity" or lesson.id == "reset"
@@ -951,6 +1018,7 @@ function Onboarding:close(outcome)
     self.input, self.app, self.practiceUI, self.shield, self.coachRect, self.padRect, self.canvasRect = nil, nil, nil, nil, nil, nil, nil
     self.before, self.rects, self.highlightRects, self.highlightFrames = nil, nil, nil, nil
     self.lessonIcon, self.targets, self.selectionScopeButtons, self.selectBar, self.selectVisuals, self.padTitle = nil, nil, nil, nil, nil, nil
+    self.practiceArrangePlan, self.practiceArrangeMarks, self.arrangePractice = nil, nil, nil
     self:_notify()
     if self.callbacks.saveProgress then self.callbacks.saveProgress(mode, progress) end
 end

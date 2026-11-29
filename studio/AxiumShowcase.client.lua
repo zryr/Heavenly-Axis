@@ -90,8 +90,10 @@ options = ax:segments(content, {props = {LayoutOrder = 11, Visible = false}, sel
         choice.Text, options.object.Visible = "Spacing · " .. key, false
         flow.Padding = UDim.new(0, key == "Relaxed" and 12 or 7)
     end})
+ax:stepper(content, {label = "Example columns", value = 2, minimum = 1, maximum = 4, props = {LayoutOrder = 12},
+    onChanged = function(count) notify("Columns updated", tostring(count) .. " columns selected.", "info") end})
 ax:label(content, {text = "A long wrapping label at the end of a scrollable panel.",
-    props = {LayoutOrder = 12, Size = UDim2.new(1, -8, 0, 48), TextWrapped = true}})
+    props = {LayoutOrder = 13, Size = UDim2.new(1, -8, 0, 48), TextWrapped = true}})
 
 for index, name in ipairs({"surface", "raised", "selected", "cyan", "danger"}) do
     ax:label(themePage, {text = name, props = at(12, 3 + (index - 1) * 36, .5, 34)})

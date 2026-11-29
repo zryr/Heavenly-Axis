@@ -7,8 +7,8 @@ local MAX_EDITOR_SCOPES, MAX_LAYER_RULES = 128, 256
 Config.MAX_OPACITY_TARGETS = 96
 local scopes = { global = true, experience = true, place = true, device = true, orientation = true }
 local priorities = { global = 1, experience = 2, place = 3, device = 4, orientation = 5 }
-local optionalProperties = { rotation = true, transparency = true, opacity = true, experimental = true, viewport = true }
-Config.LAYOUT_PROPERTIES = { "position", "size", "rotation", "transparency", "opacity", "experimental", "viewport" }
+local optionalProperties = { rotation = true, transparency = true, opacity = true, arrangement = true, experimental = true, viewport = true }
+Config.LAYOUT_PROPERTIES = { "position", "size", "rotation", "transparency", "opacity", "arrangement", "experimental", "viewport" }
 Config.EDITOR_PANELS = {inspector = true, toolbar = true, workspace = true, launcher = true}
 Config.EDITOR_TUTORIAL_MODES = {quick = true, tour = true}
 local panelModes = { ["touch-landscape"] = true, ["touch-portrait"] = true,
@@ -191,11 +191,35 @@ function Config.validateOpacity(value, ownerKey)
     return true
 end
 
+function Config.validateArrangement(value, ownerKey)
+    if not fields(value, {class = true, name = true, mode = true, columns = true, gapX = true, gapY = true,
+        cellWidth = true, cellHeight = true, members = true}) or not text(value.name, 256)
+        or (value.class ~= "UIGridLayout" and value.class ~= "UIListLayout")
+        or (value.mode ~= "row" and value.mode ~= "column" and value.mode ~= "grid") then return false end
+    if value.mode == "grid" then
+        if not number(value.columns, 1, 16) or value.columns % 1 ~= 0 then return false end
+    elseif value.columns ~= nil then return false end
+    if (value.gapX ~= nil and not number(value.gapX, 0, 512)) or (value.gapY ~= nil and not number(value.gapY, 0, 512)) then return false end
+    if value.class == "UIGridLayout" then
+        if (value.cellWidth ~= nil and not number(value.cellWidth, 16, 2048))
+            or (value.cellHeight ~= nil and not number(value.cellHeight, 16, 2048)) then return false end
+    elseif value.cellWidth ~= nil or value.cellHeight ~= nil then return false end
+    if not array(value.members, 48) or #value.members < 2 then return false end
+    local prefix = ownerKey and ownerKey .. "/"
+    local previous
+    for _, key in ipairs(value.members) do
+        if not text(key, 8192) or previous and key <= previous then return false end
+        if prefix and (key:sub(1, #prefix) ~= prefix or key:find("/", #prefix + 1, true)) then return false end
+        previous = key
+    end
+    return true
+end
+
 function Config.validateLayout(layout, global, overrides)
     if not mapCount(layout, MAX_LAYOUT) then return false, "Layout exceeds limits or is not a map" end
     for key, entry in pairs(layout) do
         if not fields(entry, { descriptor = true, position = true, size = true, rotation = true,
-            transparency = true, opacity = true, experimental = true, viewport = true,
+            transparency = true, opacity = true, arrangement = true, experimental = true, viewport = true,
             inherit = overrides, removed = overrides, clear = overrides }) then return false, "Invalid layout entry" end
         local valid, reason = Config.validateDescriptor(entry.descriptor)
         if not valid then return false, reason end
@@ -218,6 +242,7 @@ function Config.validateLayout(layout, global, overrides)
         if entry.rotation ~= nil and not number(entry.rotation, -360, 360) then return false, "Invalid rotation" end
         if entry.transparency ~= nil and not number(entry.transparency, 0, 1) then return false, "Invalid transparency" end
         if entry.opacity ~= nil and not Config.validateOpacity(entry.opacity, key) then return false, "Invalid opacity" end
+        if entry.arrangement ~= nil and not Config.validateArrangement(entry.arrangement, key) then return false, "Invalid managed arrangement" end
         if entry.experimental ~= nil and type(entry.experimental) ~= "boolean" then return false, "Invalid experimental approval" end
         if entry.viewport ~= nil and (not fields(entry.viewport, { w = true, h = true })
             or not number(entry.viewport.w, 1, 32768) or not number(entry.viewport.h, 1, 32768)) then return false, "Invalid saved viewport" end

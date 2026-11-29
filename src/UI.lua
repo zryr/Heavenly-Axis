@@ -300,6 +300,7 @@ function UI:dialog(title, message, text, actions)
     local strip = frame(card, 44)
     strip.Position = UDim2.new(0, 12, 1, -52)
     strip.Size, strip.ZIndex = UDim2.new(1, -24, 0, 44), 73
+    self.dialogActions = {}
     for i, entry in ipairs(actions) do
         local b = self:button(strip, entry.label, function()
             if not entry.action then self:closeModal(); return end
@@ -314,6 +315,7 @@ function UI:dialog(title, message, text, actions)
         end, 1 / #actions, (i - 1) / #actions, entry.primary and C.cyan or nil, self.modalConnections)
         if i == #actions then b.Size = UDim2.new(1 / #actions, 0, 0, 44) end
         if entry.primary then b.TextColor3 = C.ink end
+        self.dialogActions[entry.label] = b
     end
     self:layoutDialog()
     self:showChrome(card, 0, "dialog")
@@ -338,6 +340,7 @@ function UI:layoutDialog()
             self.pickerPreviewOutline.Rotation = self.previewLayer.object.AbsoluteRotation or self.previewLayer.object.Rotation or 0
         end
     end
+    if self.arrangeDialog and self.arrangeDialog.bounds then rect = Layout.avoid(rect, area, self.arrangeDialog.bounds) end
     localRect(self.dialogCard, rect)
 end
 
@@ -359,6 +362,13 @@ function UI:confirmDone(save, discard)
 end
 
 function UI:closeModal()
+    local arrange = self.arrangeDialog
+    self.arrangeDialog = nil
+    if arrange then
+        arrange.scope:destroy()
+        arrange.layer:Destroy()
+    end
+    self.dialogActions = nil
     for _, c in ipairs(self.modalConnections or {}) do c:Disconnect() end
     self.modalConnections, self.modalOpen, self.pickerRows = {}, false, nil
     self.previewLayer, self.previewLayerKey, self.pickerPreviewOutline, self.pickerLayerOnly, self.pickerContext = nil, nil, nil, nil, nil
@@ -375,7 +385,7 @@ function UI:chooseElement(key)
     if not self.app.preferences.multiSelect then self:setWorkspace(false) end
 end
 
-local layerFilters = {"Visible", "All accessible", "Editable", "Selected", "Ignored", "Locked"}
+local layerFilters = {"Controls first", "Visible", "All accessible", "Editable", "Selected", "Ignored", "Locked"}
 
 local function displayName(record)
     return record.displayName or record.object.Name
@@ -407,6 +417,7 @@ local contextualIcons = {
     ["Select siblings"] = "group", ["Choose children"] = "layers", ["Clear selection"] = "x",
     ["Ignore in editor"] = "eye-off", ["Unignore"] = "eye", ["Lock editing"] = "lock", ["Unlock editing"] = "lock-open",
     ["Precision and appearance"] = "sliders-horizontal", ["Layer actions"] = "layers", ["Select through"] = "scan",
+    ["Control diagnostics"] = "circle-info",
 }
 
 function UI:menuRow(parent, entry, callback, connections)
@@ -464,18 +475,19 @@ end
 
 function UI:makeElements()
     local body = self.pageBodies.Elements
-    self.search = self:textbox(body, "Search layers", "")
+    local selectionTools = frame(body, Touch.minimum)
+    self.search = self:textbox(selectionTools, "Search layers", "")
+    self.search.Size = UDim2.new(.44, -4, 1, 0)
     self.search.TextXAlignment = Enum.TextXAlignment.Left
     make("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 10)}, self.search)
     self:connect(self.search:GetPropertyChangedSignal("Text"), function()
         self.elementPage, self.elementSignature = 1, nil
         self:refreshElements()
     end)
-    local selectionTools = frame(body, 44)
-    self.compatibleFilter = self:button(selectionTools, "Show: Visible", function() self:chooseLayerFilter() end, .5, 0)
-    local through = self:button(selectionTools, "Select through", function() self:armSelectThrough() end, .5, .5, C.selected)
+    self.compatibleFilter = self:button(selectionTools, "Filters", function() self:chooseLayerFilter() end, .24, .44)
+    local through = self:button(selectionTools, "Select through", function() self:armSelectThrough() end, .32, .68, C.selected)
     self.selectThroughButton = through
-    through.Size = UDim2.new(.5, 0, 0, 44)
+    through.Size, through.TextWrapped = UDim2.new(.32, 0, 0, Touch.minimum), true
     local builtins = frame(body, 44)
     self.builtinButtons = {}
     for i, entry in ipairs({{"JumpButton", "Jump"}, {"ThumbstickFrame", "Classic joystick"}, {"DynamicThumbstickFrame", "Dynamic joystick"}}) do
@@ -490,15 +502,18 @@ function UI:makeElements()
     self.elementPath = label(body, "", 24, 12)
     self.elementPath.TextColor3 = C.muted
     truncate(self.elementPath)
-    self.layerActions = self:button(body, "Layer actions", function() self:openLayerActions() end)
+    self.layerContext = frame(body, Touch.minimum)
+    self.layerContext.Visible = false
+    self.layerActions = self:button(self.layerContext, "Layer actions", function() self:openLayerActions() end)
     self.layerActions.Visible = false
-    self.overlapList = self:button(body, "Inspect layers under last tap", function() self:openSelectThrough() end)
+    self.overlapList = self:button(self.layerContext, "Layers at last tap", function() self:openSelectThrough() end)
     self.overlapList.Visible = false
-    self.elementSummary = self:section(body, "Layers")
     self.elementList = make("Frame", {Name = "Matches", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 23}, body)
     flow(self.elementList, 5)
     self.elementRows = {}
+    self.elementSummary = label(body, "", 22, Text.caption)
+    self.elementSummary.TextColor3 = C.muted
     self.pager = frame(body, 44)
     self.pagerBack = self:button(self.pager, "Previous", function()
         self.elementPage = self.elementPage - 1
@@ -558,9 +573,10 @@ function UI:showLayerDetails(record)
     local failure = self.app.transform and self.app.transform.failureFor and self.app.transform:failureFor(record.key)
     if failure then lines[#lines + 1] = "Last adjustment: " .. tostring(failure) end
     local text = self.app.layerDetails and self.app:layerDetails(record.key) or table.concat(lines, "\n")
-    self:modal(displayName(record), "Layer details", text, "Copy", function(value)
+    self:modal(displayName(record), "Control diagnostics", text, "Copy diagnostics", function(value)
+        if self.app.copyLayerDetails then return self.app:copyLayerDetails(record.key) end
         if self.app.storage then return self.app.storage:copy(value) end
-        return false, "Copy this report from the text field."
+        return false, "Copy this report manually from the text field."
     end)
 end
 
@@ -1424,6 +1440,9 @@ function UI:makeQuickEdit()
     self.quickMore.Size = UDim2.new(.36, 0, 0, 44)
     self.quickMore.TextColor3 = C.cyan
     self.quickEdits = {minus, plus, self.quickLock}
+    self.arrangeButton = self:button(actions, "Arrange", function() self:openArrange() end, nil, nil, C.selected)
+    self:buttonIcon(self.arrangeButton, "grid-2x2", 14)
+    self.arrangeButton.Visible = false
     self.quickValues, self.quickActions = values, actions
     self.sliderEnabled = false
 end
@@ -1506,6 +1525,149 @@ function UI:scopedMoveCopy()
     return "Select container"
 end
 
+local arrangeModes = {{"row", "Row", "align-horizontal-justify-center"},
+    {"column", "Column", "align-vertical-justify-center"}, {"grid", "Grid", "grid-2x2"}}
+
+function UI:paintArrangePreview(state, plan)
+    local rects = plan and plan.rects or {}
+    state.bounds = Geometry.bounds(rects)
+    for i, rect in ipairs(rects) do
+        local preview = state.markers[i]
+        if not preview then
+            preview = make("Frame", {Name = "PlacementPreview", BackgroundTransparency = .93, BackgroundColor3 = C.cyan,
+                BorderSizePixel = 0, Active = false, ZIndex = 69}, state.layer)
+            pcall(function() preview.Interactable = false end)
+            Design.stroke(preview, C.cyan, 2, .16)
+            state.markers[i] = preview
+        end
+        localRect(preview, rect)
+        preview.Visible = true
+    end
+    for i = #rects + 1, #state.markers do state.markers[i].Visible = false end
+end
+
+function UI:refreshArrange()
+    local state = self.arrangeDialog
+    if not state or state.pending then return end
+    local plan, reason = self.app:previewArrange(state.options)
+    state.plan = plan
+    self:paintArrangePreview(state, plan)
+    if plan then
+        local count = plan.count or state.info.count or #plan.rects
+        local layout = tostring(plan.columns or 1) .. " columns × " .. tostring(plan.rows or 1) .. " rows"
+        local context = state.info.kind == "managed" and ("All " .. count .. " in " .. state.info.scope) or (count .. " controls")
+        state.summary.Text = context .. "  /  " .. layout
+        state.summary.TextColor3 = C.muted
+    else
+        state.summary.Text, state.summary.TextColor3 = reason or "This arrangement is unavailable.", C.warning
+    end
+    local mode = state.options.mode
+    state.columns.object.Visible = mode == "grid" and state.info.canColumns ~= false
+    state.gapX.object.Visible = state.sharedGap or mode ~= "column"
+    state.gapY.object.Visible = not state.sharedGap and mode ~= "row"
+    state.gaps.Visible = state.gapX.object.Visible or state.gapY.object.Visible
+    if state.gaps.Visible then
+        local both = state.gapX.object.Visible and state.gapY.object.Visible
+        state.gapX.object.Size = UDim2.new(both and .5 or 1, both and -3 or 0, 0, Touch.minimum)
+        state.gapY.object.Size = UDim2.new(both and .5 or 1, 0, 0, Touch.minimum)
+        state.gapY.object.Position = both and UDim2.new(.5, 0, 0, 0) or UDim2.fromOffset(0, 0)
+    end
+    self:enable(self.dialogActions.Apply, plan ~= nil, C.ink)
+    self:layoutDialog()
+end
+
+function UI:applyArrange()
+    local state = self.arrangeDialog
+    if not state or not state.plan or state.pending then return false end
+    state.pending = true
+    self.dialogActions.Apply.Text = "Applying…"
+    self:enable(self.dialogActions.Apply, false)
+    self:enable(self.dialogActions.Cancel, false)
+    local accepted, reason = self.app:applyArrange(state.options, function(ok, failure)
+        if self.dead or self.arrangeDialog ~= state then return end
+        if ok then self:closeModal(); return end
+        state.pending = false
+        self.dialogActions.Apply.Text = "Apply"
+        self:enable(self.dialogActions.Cancel, true)
+        self:refreshArrange()
+        if failure then state.summary.Text, state.summary.TextColor3 = failure, C.warning end
+    end, state.plan)
+    if self.arrangeDialog == state and state.pending and accepted == false then
+        state.pending = false
+        self.dialogActions.Apply.Text = "Apply"
+        self:enable(self.dialogActions.Cancel, true)
+        self:refreshArrange()
+        if reason then state.summary.Text, state.summary.TextColor3 = reason, C.warning end
+    end
+    return false
+end
+
+function UI:openArrange()
+    local info = self.app.arrangeInfo and self.app:arrangeInfo()
+    if info and not info.supported and info.barKey then
+        self.app:selectMany({info.barKey})
+        info = self.app:arrangeInfo()
+    end
+    if not info or not info.supported then
+        self.app:status(info and info.reason or "Select compatible controls to arrange them.")
+        return
+    end
+    local available = {}
+    for _, mode in ipairs(info.modes or {}) do available[mode] = true end
+    local initial = available.grid and "grid" or (info.modes or {})[1]
+    if not initial then return end
+    local _, body = self:dialog(info.kind == "managed" and "Arrange bar" or "Arrange", "", nil, {{label = "Cancel"},
+        {label = "Apply", primary = true, action = function() return self:applyArrange() end}})
+    self.dialogWidth, self.dialogMaxHeight = 406, 355
+    self.modalGui.BackgroundTransparency = .78
+    local state = {info = info, options = {mode = initial, columns = info.columns or 2},
+        sharedGap = info.class == "UIListLayout", scope = self.axium:scope(), markers = {}}
+    self.arrangeDialog = state
+    state.layer = make("Frame", {Name = "ArrangePreview", Active = false, BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1), ZIndex = 68}, self.root)
+    pcall(function() state.layer.Interactable = false end)
+    state.summary = label(body, "", 20, Text.control)
+    state.summary.AutomaticSize, state.summary.TextTruncate = Enum.AutomaticSize.Y, Enum.TextTruncate.None
+    state.summary.TextColor3 = C.muted
+    local choices = {}
+    for _, item in ipairs(arrangeModes) do
+        choices[#choices + 1] = {key = item[1], label = item[2], icon = item[3], enabled = available[item[1]] == true}
+    end
+    state.mode = self.axium:segments(body, {items = choices, selection = initial,
+        props = orderedProperties(body, {Name = "ArrangeModes"}), canSelect = function() return not state.pending end,
+        onChanged = function(mode) state.options.mode = mode; self:refreshArrange() end})
+    state.scope:add(function() state.mode:destroy() end)
+    local function stepper(parent, key, caption, step, minimum, maximum, pixel, value)
+        return self.axium:stepper(parent, {label = caption, scope = state.scope,
+            props = orderedProperties(parent, {Name = caption}), value = value or state.options[key],
+            minimum = minimum, maximum = maximum, step = step, canChange = function() return not state.pending end,
+            format = function(value) return numberText(value) .. (pixel and " px" or "") end,
+            onChanged = function(value)
+                state.options[key] = value
+                if state.sharedGap and key == "gapX" then state.options.gapY = value end
+                self:refreshArrange()
+            end})
+    end
+    state.columns = stepper(body, "columns", "Columns", 1, 1, math.min(info.count or 2, 16), false)
+    state.options.columns = state.columns.value
+    state.gaps = frame(body, Touch.minimum)
+    state.gapX = stepper(state.gaps, "gapX", state.sharedGap and "Gap" or "Across", 2, 0, 120, true, info.gapX or 8)
+    state.gapY = stepper(state.gaps, "gapY", "Down", 2, 0, 120, true, info.gapY or 8)
+    if info.kind == "free" then state.options.gapX, state.options.gapY = state.gapX.value, state.gapY.value end
+    if info.class == "UIGridLayout" and info.canSize then
+        local cells = frame(body, Touch.minimum)
+        local width = stepper(cells, "cellWidth", "Cell width", 4, 16, 2048, true, info.cellWidth)
+        local height = stepper(cells, "cellHeight", "Cell height", 4, 16, 2048, true, info.cellHeight)
+        width.object.Size, height.object.Size = UDim2.new(.5, -3, 0, Touch.minimum), UDim2.new(.5, 0, 0, Touch.minimum)
+        height.object.Position = UDim2.new(.5, 0, 0, 0)
+    elseif info.canSize then
+        state.equalSize = self.axium:toggle(body, {text = "Match control sizes", style = "switch", scope = state.scope,
+            props = orderedProperties(body, {}), canChange = function() return not state.pending end,
+            onChanged = function(value) state.options.equalSize = value; self:refreshArrange() end})
+    end
+    self:refreshArrange()
+end
+
 function UI:openQuickAction()
     local caps, focus = self.selectionCapabilities or {}, self.app.groupFocus
     if self.selectionLayerState and self.selectionLayerState.locked then return self:changeLayerState("locked") end
@@ -1524,7 +1686,10 @@ function UI:openQuickAction()
         return
     end
     local entries = {{"Precision and appearance", function() self:setTab("Advanced") end}}
-    if #self.app.selection == 1 then entries[#entries + 1] = {"Layer actions", function() self:openLayerActions() end} end
+    if #self.app.selection == 1 then
+        entries[#entries + 1] = {"Layer actions", function() self:openLayerActions() end}
+        entries[#entries + 1] = {"Control diagnostics", function() self:showLayerDetails() end}
+    end
     if self.app.armSelectThrough then entries[#entries + 1] = {"Select through", function() self:armSelectThrough() end} end
     self:contextMenu("Selection tools", "", entries)
 end
@@ -1652,7 +1817,7 @@ function UI.new(app, playerGui, services)
         controlStates = setmetatable({}, {__mode = "k"}), buttonIcons = setmetatable({}, {__mode = "k"}),
         buttonIconColors = setmetatable({}, {__mode = "k"}), helpActions = setmetatable({}, {__mode = "k"}), referenceConnections = {},
         visible = false, tab = "Elements", collapsed = false, elementPage = 1, builtinKeys = {},
-        layerFilter = "Visible", collapsedLayers = {}, transformTool = "size", opacityScope = "element", surfaceRects = {}}, UI)
+        layerFilter = "Controls first", collapsedLayers = {}, transformTool = "size", opacityScope = "element", surfaceRects = {}}, UI)
     local ok, result = pcall(function()
         self.gui = make("ScreenGui", {Name = "HeavenlyAxis", ResetOnSpawn = false, IgnoreGuiInset = true,
             DisplayOrder = 10000, ZIndexBehavior = Enum.ZIndexBehavior.Global}, playerGui)
@@ -1980,6 +2145,7 @@ function UI:layout()
 end
 
 function UI:viewportChanged()
+    if self.arrangeDialog and not self.arrangeDialog.pending then self:closeModal() end
     self.elementRevision = nil
     self:layout()
     self:refresh()
@@ -2355,8 +2521,10 @@ function UI:updateSelection()
     if self.quickHint.Text ~= hint then self.quickHint.Text = hint end
 
     local hasTool = enabled.move or enabled.size or enabled.rotate or enabled.opacity
+    local arrange = self.selectionArrange
+    local canArrange = arrange and (arrange.supported == true or arrange.barKey ~= nil) and not caps.visualOnly
     local mode = hasTool and (tool == "move" and (caps.visualOnly and "visual" or "move") or "full")
-        or ((caps.parentKey or caps.locked or focus or visualAlternative) and "actions" or "inspect")
+        or ((caps.parentKey or caps.locked or focus or visualAlternative or canArrange) and "actions" or "inspect")
     if self.dockSelection or self.quickMode ~= mode then
         if self.dockSelection then self.selectionDockBounds = displayedBounds end
         self.dockSelection, self.quickMode = false, mode
@@ -2437,6 +2605,24 @@ function UI:updateSelection()
     local edge = toolResetShown and .46 or (canReset and (aspectShown and .64 or .46) or (aspectShown and .34 or 0))
     self.quickMore.Position = UDim2.new(edge, 0, 0, 0)
     self.quickMore.Size = UDim2.new(1 - edge, 0, 0, 44)
+    self.arrangeButton.Visible = canArrange == true
+    self.quickLock.Position, self.quickLock.Size = UDim2.fromOffset(0, 0), UDim2.new(.34, -4, 0, Touch.minimum)
+    self.toolReset.Position = UDim2.fromOffset(0, 0)
+    if canArrange then
+        self.arrangeButton.Text = arrange.barKey and "Arrange bar" or "Arrange"
+        self:enable(self.arrangeButton, writable, C.cyan)
+        self.quickReset.Visible = canReset and not (aspectShown or toolResetShown)
+        local secondary = aspectShown and self.quickLock or (toolResetShown and self.toolReset or (self.quickReset.Visible and self.quickReset))
+        self.arrangeButton.Position = UDim2.fromOffset(0, 0)
+        self.arrangeButton.Size = UDim2.new(.39, -4, 0, Touch.minimum)
+        if secondary then
+            secondary.Position = UDim2.new(.39, 0, 0, 0)
+            secondary.Size = UDim2.new(.24, -4, 0, Touch.minimum)
+        end
+        local start = secondary and .63 or .39
+        self.quickMore.Position = UDim2.new(start, 0, 0, 0)
+        self.quickMore.Size = UDim2.new(1 - start, 0, 0, Touch.minimum)
+    end
     if tool == "rotate" then self:paintVisualSlider("rotation", rotationInfo, writable)
     else self.visualEnabled.rotation = false end
     if tool == "opacity" then self:paintVisualSlider("opacity", opacityInfo, writable)
@@ -2504,6 +2690,8 @@ function UI:describeSelection()
         caps = {move = editable, resize = editable, reset = editable, visual = record and record.editable == true}
     end
     self.selectionCapabilities = caps
+    local arrange = selectedCount > 0 and self.app.arrangeInfo and self.app:arrangeInfo()
+    self.selectionArrange = arrange
     self:refreshScopeButton()
     local available = {move = caps.move, size = caps.resize, rotate = caps.rotate, opacity = caps.opacity or caps.opacityContents}
     if not available[self.transformTool] then
@@ -2540,7 +2728,8 @@ function UI:describeSelection()
     elseif selectedCount > 1 then
         self.selectionName.Text = focus and focus.name or (tostring(selectedCount) .. (focus and " in group" or " selected"))
         self.quickName.Text = self.selectionName.Text
-        self.selectionDetail.Text = caps.reason or (caps.move and "Drag the selection to move the group." or "This arrangement is controlled by its layout.")
+        self.selectionDetail.Text = arrange and not arrange.supported and arrange.reason or caps.reason
+            or (caps.move and "Drag the selection to move the group." or "This arrangement is controlled by its layout.")
     else
         self.selectionName.Text = "Select a control"
         self.quickName.Text = self.selectionName.Text
@@ -2616,13 +2805,13 @@ function UI:selectionChanged()
     self:refreshToolbar()
     if changed then self:layoutNotifications() end
     if self.workspaceOpen and self.tab == "Elements" then
-        if self.layerFilter == "Selected" then self:refreshElements()
+        if self.layerFilter == "Selected" or self.layerFilter == "Controls first" then self:refreshElements()
         else self:updateElementSelection() end
     end
 end
 
 function UI:clearSelectionFeedback()
-    if self.pickerRows or self.pickerPreviewOutline then self:closeModal() end
+    if self.pickerRows or self.pickerPreviewOutline or self.arrangeDialog then self:closeModal() end
     self:setOverlaps()
     self:setBox()
     self:setGuides()
@@ -2756,19 +2945,23 @@ function UI:elementRow(parent, record, connections, picker, recommended)
 end
 
 function UI:updateElementSelection()
-    local record = self.app.discovery:get(self.app.selection[1])
     local parent = self.childParent and self.app.discovery.byObject and self.app.discovery.byObject[self.childParent]
-    local path = {}
-    local item = record
-    while item and #path < 3 do
-        table.insert(path, 1, displayName(item))
-        item = item.parentKey and self.app.discovery:get(item.parentKey)
+    self.elementPath.Visible = self.childParent ~= nil
+    if self.childParent then
+        self.elementPath.Text = "Children of " .. (parent and displayName(parent) or self.childParent.Name)
     end
-    self.elementPath.Text = self.childParent and ("Children of " .. (parent and displayName(parent) or self.childParent.Name))
-        or (record and table.concat(path, " / ") or "Tap a layer below to edit it.")
     self.layerActions.Visible = #self.app.selection > 0 or self.childParent ~= nil
     self.layerActions.Text = self.childParent and "Layer actions and hierarchy" or "Layer actions"
+    self:layoutLayerContext()
     for _, row in pairs(self.elementRows) do self:configureLayerRow(row, row.record) end
+end
+
+function UI:layoutLayerContext()
+    local paired = self.layerActions.Visible and self.overlapList.Visible
+    self.layerContext.Visible = self.layerActions.Visible or self.overlapList.Visible
+    self.layerActions.Size = UDim2.new(paired and .5 or 1, paired and -4 or 0, 0, Touch.minimum)
+    self.overlapList.Position = UDim2.new(paired and .5 or 0, 0, 0, 0)
+    self.overlapList.Size = UDim2.new(paired and .5 or 1, 0, 0, Touch.minimum)
 end
 
 function UI:setOverlaps(records)
@@ -2787,6 +2980,7 @@ function UI:refreshOverlaps()
         if self.app.discovery:get(key) then count = count + 1 end
     end
     self.overlapList.Visible = count > 1
+    self:layoutLayerContext()
 end
 
 function UI:refreshPickerHighlights()
@@ -2937,8 +3131,7 @@ function UI:refreshElements()
     if self.childParent and not self.childParent.Parent then self.childParent = nil end
     local fallback = discovery.revision == nil and discovery:list("all")
     local search = self.search.Text:lower():match("^%s*(.-)%s*$")
-    local selection = self.layerFilter == "Selected" and table.concat(self.app.selection, "\n") or ""
-    local filter = table.concat({search, self.layerFilter, tostring(self.childParent), selection}, "\n")
+    local defaults = self.layerFilter == "Controls first"
     local revision, policy = discovery.revision or fallback, self.app.layerRevision or 0
     if revision ~= self.elementRevision or self.elementPolicy ~= policy then
         self.elementRevision, self.elementPolicy = revision, policy
@@ -2954,21 +3147,41 @@ function UI:refreshElements()
         for kind, button in pairs(self.builtinButtons) do self:enable(button, self.builtinKeys[kind] ~= nil) end
         self.elementFilter = nil
     end
+    local selection, meaningful = "", nil
+    if self.layerFilter == "Selected" then
+        selection = table.concat(self.app.selection, "\n")
+    elseif defaults and search == "" and not self.childParent and discovery.meaningfulLayers then
+        meaningful = discovery:meaningfulLayers(nil, self.layerRecords)
+        local additional
+        for _, key in ipairs(self.app.selection) do
+            if not meaningful[key] then additional = additional or {}; additional[#additional + 1] = key end
+        end
+        if additional then selection = table.concat(additional, "\n") end
+    end
+    local filter = table.concat({search, self.layerFilter, tostring(self.childParent), selection}, "\n")
     if filter ~= self.elementFilter then
         self.elementFilter, self.elementMatches = filter, {}
+        if meaningful and selection ~= "" then
+            meaningful = discovery:meaningfulLayers(self.app.selection, self.layerRecords)
+        end
+        local parent = self.childParent and discovery.byObject and discovery.byObject[self.childParent]
         for _, record in ipairs(self.layerRecords or {}) do
             local matches = search == "" or displayName(record):lower():find(search, 1, true)
                 or self.layerPaths[record.key]:find(search, 1, true)
             local ancestor, expanded = record.parentKey, true
-            if search == "" and not self.childParent and self.layerFilter == "Visible" then
+            if search == "" and not self.childParent and (defaults or self.layerFilter == "Visible") then
                 while ancestor do
                     if self.collapsedLayers[ancestor] then expanded = false; break end
                     local parent = self.layerIndex[ancestor]
                     ancestor = parent and parent.parentKey
                 end
             end
-            if matches and expanded and passesFilter(self, record)
-                and (not self.childParent or record.object.Parent == self.childParent) then
+            local isChild = not self.childParent or (parent and record.parentKey == parent.key) or record.object.Parent == self.childParent
+            local allowed
+            if meaningful then allowed = meaningful[record.key]
+            elseif defaults and (self.childParent or search ~= "") then allowed = true
+            else allowed = passesFilter(self, record) end
+            if matches and expanded and allowed and isChild then
                 self.elementMatches[#self.elementMatches + 1] = record
             end
         end
@@ -2989,8 +3202,7 @@ function UI:refreshElements()
             label(self.elementList, "No layers match this view. Try a different filter or search.", 44, 12).TextColor3 = C.muted
         end
     end
-    self.elementSummary.Text = tostring(#self.elementMatches) .. (#self.elementMatches == 1 and " layer" or " layers")
-    self.compatibleFilter.Text = "Show: " .. self.layerFilter
+    self.elementSummary.Text = self.layerFilter .. "  /  " .. #self.elementMatches .. (#self.elementMatches == 1 and " layer" or " layers")
     self.pager.Visible = pages > 1
     self.pagerCaption.Text = tostring(self.elementPage) .. " / " .. tostring(pages)
     self:enable(self.pagerBack, self.elementPage > 1)

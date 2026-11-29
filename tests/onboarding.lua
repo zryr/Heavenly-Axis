@@ -267,6 +267,25 @@ check(session.app.selection[1] == "AbilityBar" and session.lessonComplete and se
     and session.rects.Ability1.x - session.rects.AbilityBar.x == managedBefore.x - managedBar.x,
     "the alternate bar transform carries its children while preserving their managed slots")
 advance()
+check(session.lesson.id == "arrange" and session.multi.Visible and session.arrangePractice.Visible and session.rects.Ability4,
+    "the arrangement lesson adds a fourth complete practice ability and a touch-accessible preview action")
+session.arrangePractice.Activated:Fire()
+check(not session.practiceArrangePlan and session.description.Text:find("select all four", 1, true),
+    "incomplete selections receive an actionable arrangement hint")
+session.multi.Activated:Fire()
+for index = 4, 1, -1 do release(touchTarget("Ability" .. index)) end
+local originalCard, originalBadge = session.rects.Ability3, session.rects.Ability3Badge
+session.arrangePractice.Activated:Fire()
+check(session.practiceArrangePlan and session.practiceArrangePlan.rows == 2 and session.practiceArrangePlan.columns == 2
+    and session.rects.Ability3 == originalCard and session.practiceArrangeMarks[1].Visible,
+    "a reverse tap order still previews a 2×2 without moving any originals")
+session.arrangePractice.Activated:Fire()
+local arrangedCard, arrangedBadge = session.rects.Ability3, session.rects.Ability3Badge
+check(session.lessonComplete and session.rects.Ability1.x == arrangedCard.x and arrangedCard.y > session.rects.Ability1.y
+    and session.rects.Ability2.y == session.rects.Ability1.y and session.rects.Ability4.y == arrangedCard.y
+    and arrangedBadge.x - arrangedCard.x == originalBadge.x - originalCard.x and not session.practiceArrangeMarks[1].Visible,
+    "applying the practice grid moves all four complete abilities with attached visuals and removes the preview")
+advance()
 advance()
 check(outcomes[4].outcome == "completed" and outcomes[4].mode == "tour" and progress.tour == nil and stateChanges >= 24 and not session:isActive(),
     "the final chapter completes and clears Guide progress")

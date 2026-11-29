@@ -10,7 +10,7 @@ local Toast = require("axium/Toast")
 
 local Axium = {Theme = Theme, Icon = Icon, Scope = Scope, Motion = Motion,
     Layout = Layout, Toast = Toast, make = Native.make }
-Axium.VERSION = "0.1.0"
+Axium.VERSION = "0.2.0"
 local Context = {}
 Context.__index = Context
 
@@ -152,6 +152,66 @@ function Context:segments(parent, options)
         result.buttons[key] = button
     end
     result:setSelection(options.selection or items[1].key or 1, false, false)
+    return result
+end
+
+function Context:stepper(parent, options)
+    options = options or {}
+    local theme = self.theme
+    local scope = options.scope or self:scope()
+    local width, height = theme.touch.minimum, theme.touch.minimum
+    local row = self:panel(parent, {outline = false, radius = theme.radius.control,
+        props = Native.with({Name = "Stepper", BackgroundColor3 = theme.colors.field,
+            BackgroundTransparency = 0, Size = UDim2.new(1, 0, 0, height)}, options.props)})
+    scope:add(row)
+    local value = self:label(row, {props = {Name = "Value", Font = theme.font.strong,
+        TextSize = theme.text.control, TextXAlignment = Enum.TextXAlignment.Center,
+        Position = UDim2.fromOffset(width, options.label and 18 or 0),
+        Size = UDim2.new(1, -2 * width, 0, options.label and 23 or height)}})
+    if options.label then
+        self:label(row, {text = options.label, props = {Name = "Caption", TextColor3 = theme.colors.muted,
+            TextXAlignment = Enum.TextXAlignment.Center, TextSize = theme.text.caption,
+            Position = UDim2.fromOffset(width, 3), Size = UDim2.new(1, -2 * width, 0, 16)}})
+    end
+    local minimum, maximum, step = options.minimum or 0, options.maximum or 100, options.step or 1
+    local result = {object = row, display = value, enabled = options.enabled ~= false}
+    local function updateButtons()
+        result.decrease:setEnabled(result.enabled and result.value > minimum)
+        result.increase:setEnabled(result.enabled and result.value < maximum)
+    end
+    function result:setEnabled(enabled)
+        self.enabled = enabled ~= false
+        updateButtons()
+    end
+    function result:setValue(nextValue, notify)
+        if type(nextValue) ~= "number" or nextValue ~= nextValue then return false end
+        nextValue = math.max(minimum, math.min(maximum, nextValue))
+        local changed = nextValue ~= self.value
+        self.value = nextValue
+        value.Text = options.format and options.format(nextValue) or tostring(nextValue)
+        updateButtons()
+        if changed and notify and options.onChanged then options.onChanged(nextValue) end
+        return changed
+    end
+    function result:destroy()
+        if not options.scope then scope:destroy(); return end
+        self.decrease:destroy()
+        self.increase:destroy()
+        row:Destroy()
+    end
+    local function change(direction)
+        if not options.canChange or options.canChange() then result:setValue(result.value + direction * step, true) end
+    end
+    local _, decrease = self:button(row, {text = "−", icon = "minus", iconOptions = {centered = true}, scope = scope,
+        pressFeedback = true,
+        props = {Name = "Decrease", TextTransparency = Icon.has("minus") and 1 or 0,
+            Size = UDim2.fromOffset(width, height)}, onActivated = function() change(-1) end})
+    local _, increase = self:button(row, {text = "+", icon = "plus", iconOptions = {centered = true}, scope = scope,
+        pressFeedback = true,
+        props = {Name = "Increase", TextTransparency = Icon.has("plus") and 1 or 0,
+            Position = UDim2.new(1, -width, 0, 0), Size = UDim2.fromOffset(width, height)}, onActivated = function() change(1) end})
+    result.decrease, result.increase = decrease, increase
+    result:setValue(options.value or minimum)
     return result
 end
 

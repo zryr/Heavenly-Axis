@@ -1,5 +1,12 @@
 # Release changes
 
+## V3.7.0
+
+- Added **Arrange** with a read-only canvas preview, rows, columns, and grids. A four-control selection defaults to two columns. Compatible existing grids and plain lists can reflow as an explicitly selected bar. Verified arrangements enter history in one step and can be saved, undone, or reset.
+- Smart Selection recognizes an independently movable composite even when it lacks matching siblings. Layers opens on **Controls first**, retains full search, and keeps selected or protected layers accessible. Control diagnostics show layout ownership, requested and observed bounds, and unverified touch status.
+- Axium 0.2.0 adds a scoped touch stepper, guarded segments, and shared panel controls. Quick Edit surfaces Arrange in context and includes an interactive 2×2 lesson in the Guided Tour.
+- Added a six-finger Studio fixture and automated workflows for complete controls, grid ownership, wrapping lists, recreated layouts, and rollback on unexpected geometry or membership changes.
+
 ## V3.6.0
 
 - Added Axium 0.1.0 as a reusable native Roblox UI library. The editor uses its scoped controls, Lucide icons, theme, and interruptible motion. Reduced motion is available in Settings. Separate library and development showcase builds use the same packager.

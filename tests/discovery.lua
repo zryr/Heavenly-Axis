@@ -461,6 +461,65 @@ function root:GetGuiObjectsAtPosition() return {innerActions[1]} end
 local _, independent = discovery:hit(507, 375)
 check(independent == record(innerActions[1]), "A second actionable layer prevents merging genuinely independent nested controls")
 
+local unarranged = create("Frame", "Free controls", gameGui, 600, 400, 280, 165)
+unarranged.BackgroundTransparency = 1
+local complete = create("Frame", "Slot9", unarranged, 610, 451, 80, 76)
+complete.BackgroundTransparency = 1
+local completeAction = create("ImageButton", "Touch surface", complete, 614, 454, 72, 67)
+completeAction.Image, completeAction.ImageTransparency, completeAction.BackgroundTransparency = "rbxassetid://11", 0, 1
+local completeLabel = create("TextLabel", "Name", complete, 615, 505, 70, 18)
+completeLabel.Text, completeLabel.TextTransparency, completeLabel.BackgroundTransparency = "Stone Leap", 0, 1
+local plain = create("TextButton", "Ultimate", unarranged, 730, 480, 112, 48)
+plain.Text, plain.TextTransparency = "Ultimate", 0
+discovery:refresh()
+function root:GetGuiObjectsAtPosition() return {completeAction} end
+local freeWhole = record(complete)
+local _, freePrimary = discovery:hit(635, 480)
+check(freePrimary == freeWhole and freeWhole.displayName == "Stone Leap (9)",
+    "An isolated free control with one dominating native hit surface and separate artwork is selected whole")
+local roots = discovery:arrangementRoots({record(plain).key, freeWhole.key})
+check(roots and roots[1] == record(plain) and roots[2] == freeWhole, "Arranging keeps both standalone controls and complete wrappers in exact selection order")
+local rejected, help = discovery:arrangementRoots({record(completeAction).key, record(plain).key})
+check(not rejected and help:find("whole", 1, true), "Arrangement does not silently substitute a complete control for an explicitly selected internal layer")
+rejected, help = discovery:arrangementRoots({record(plain).key, ability.key})
+check(not rejected and help:find("layout", 1, true), "Arrangement rejects a layout-owned root without moving its bar or artwork")
+rejected, help = discovery:arrangementRoots({freeWhole.key, record(completeLabel).key})
+check(not rejected and help:find("parent", 1, true), "Arrangement rejects overlapping ancestry")
+discovery:setSelectionPolicy({locked = {[record(completeLabel).key] = true}})
+rejected, help = discovery:arrangementRoots({freeWhole.key})
+check(not rejected and help:find("locked", 1, true), "Arrangement respects a locked member inside a composite")
+discovery:setSelectionPolicy({})
+unarranged.ClipsDescendants = true
+rejected, help = discovery:arrangementRoots({freeWhole.key})
+check(not rejected and help:find("clipping", 1, true), "Arrangement declines a control whose new position could be clipped")
+unarranged.ClipsDescendants = false
+create("TextLabel", "External decal", unarranged, 735, 486, 48, 30)
+discovery:refresh()
+rejected, help = discovery:arrangementRoots({record(plain).key})
+check(not rejected and help:find("artwork", 1, true), "An overlapping decorative sibling prevents an unproven standalone arrangement")
+
+overlapButton.BackgroundTransparency = 1
+local chosenHidden = record(hiddenOverlay)
+discovery:setSelectionPolicy({locked = {[record(captions[3]).key] = true}})
+local snapshot, scansBeforeBrowser = discovery:list("all"), discovery.stats.scans
+local helpful = discovery:meaningfulLayers({chosenHidden.key}, snapshot)
+check(helpful[freeWhole.key] and helpful[ability.key] and helpful[chosenHidden.key] and helpful[record(captions[3]).key]
+    and helpful[record(overlapButton).key] and not helpful[record(artwork[3]).key],
+    "The meaningful view keeps complete, selected, locked and faded controls without defaulting to their raw detail rows")
+local totalMeaningful = 0
+for _ in pairs(helpful) do totalMeaningful = totalMeaningful + 1 end
+local enumerationsBeforeRepeat = enumerations
+local unpinned = discovery:meaningfulLayers({}, snapshot)
+check(not unpinned[chosenHidden.key] and totalMeaningful < 80 and discovery.stats.scans == scansBeforeBrowser
+    and enumerations == enumerationsBeforeRepeat, "Meaningful membership stays bounded on a large HUD and reuses the structural snapshot")
+
+local originalDiagnostic = discovery:controlDiagnostic(iconLayer.key)
+check(originalDiagnostic.rawName == artwork[3].Name and originalDiagnostic.layout.class == "UIListLayout"
+    and originalDiagnostic.layout.target == "whole" and originalDiagnostic.layout.name == "Rows"
+    and originalDiagnostic.appearance == "unverified" and originalDiagnostic.touch == "unverified"
+    and originalDiagnostic.rect.w == 45 and originalDiagnostic.path[#originalDiagnostic.path] == artwork[3].Name,
+    "Control diagnostics separate actual geometry, layer identity, ancestor layout and unverified appearance/input")
+
 local firstSubscription = discovery.objectConnections[upper][1]
 discovery:destroy()
 check(not firstSubscription.live, "Discovery destroy disconnects retained GUI subscriptions")

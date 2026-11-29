@@ -12,6 +12,7 @@ The sources use the Lua/Luau common subset. Lua 5.4 test execution is practical 
 | --- | --- |
 | `Util` | Copy/equality and finite-number helpers for portable state |
 | `Geometry` | Screen rectangles, minimum dimensions, relative sizing, nested roots, alignment/distribution, snapping/guides |
+| `Arrangement` | Read-only row, column and grid planning. Stable visual order, complete-control bounds, fit and relative reflow checks. |
 | `Coordinates` | Core UI coordinate space, mouse conversion, overlay-local placement and safe-area rectangles |
 | `Identity` | Escaped hierarchy descriptors and conservative exact matching; recognized built-in identities |
 | `History` | Bounded completed transactions, undo/redo, saved checkpoint, dirty comparison, Cancel |
@@ -25,6 +26,7 @@ The sources use the Lua/Luau common subset. Lua 5.4 test execution is practical 
 | `ControlScopes` | Bounded inference and navigation between a whole control, its visual layers and its container |
 | `Appearance`, `TransformOpacity` | Original visual baselines, bounded scope planning, and verified relative-opacity writes and rollbacks |
 | `Transform` | Idempotent property application, root-pruned screen geometry, UDim and UIScale conversion, stabilization and rollback |
+| `TransformArrangement` | Reversible allowlisted properties on an existing grid or plain list. Checks exact controller and member identities, then measures the resulting reflow. |
 | `UILayout` | Pure responsive placement for the toolbar, Quick Edit and management workspace |
 | `axium/` | Independently bundled theming, native controls, layout helpers, motion, lifecycle, icons, and toast feedback |
 | `UI` | Native toolbar, contextual inspector and workspace, launcher, selection overlays and dialogs |

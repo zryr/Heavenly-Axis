@@ -1,6 +1,6 @@
 # Heavenly Axis Second Brain handoff
 
-Heavenly Axis is an Android-first Roblox HUD editor for accessible, compatible PlayerGui objects. It also supports mouse and keyboard. Axium is its reusable native UI library for component styling, icon rendering and motion. The editor owns selection, transforms, groups, profiles and recovery. V3.6.0 and Axium 0.1.0 are on the draft PR. V3.5.0 is the comparison baseline. [Project knowledge](PROJECT_KNOWLEDGE.md) · [Release history](CHANGELOG.md)
+Heavenly Axis is an Android-first Roblox HUD editor for accessible, compatible PlayerGui objects. It also supports mouse and keyboard. Axium is its reusable native UI library for component styling, icon rendering and motion. The editor owns selection, transforms, groups, profiles and recovery. V3.7.0 adds Arrange on the existing draft PR and uses Axium 0.2.0. V3.6.0 is the comparison baseline. [Project knowledge](PROJECT_KNOWLEDGE.md) · [Release history](CHANGELOG.md)
 
 ## Open the project locally
 
@@ -34,14 +34,14 @@ The Linux checks cover logic, mock input, and packaging. For rendered UI and inp
 ## Preserve on the next change
 
 - Retain exact identity matching, V3 configuration compatibility, durable readback, and recovery. Keep editor settings independent of HUD state.
-- Keep one gesture owner and one transaction for a pane, canvas gesture or pinch. Preserve capture, cancellation and cleanup behavior when changing a visual component.
+- Keep one gesture owner and one transaction for a canvas gesture, pinch, or applied arrangement. A preview leaves live properties untouched. Preserve capture, cancellation and cleanup behavior when changing a visual component.
 - Test compact landscape first. Keep an editable canvas, labeled Lucide actions, reachable touch targets and separate primary and workspace controls.
 - Use the smallest supported component and motion primitives. Measure object counts, connection counts and pointer work before broad optimization. Time real rendering in a real host.
 - Support authorized PlayerGui editing through documented APIs and controlled fixtures. Keep clear capability messages when a property is layout-owned or a GUI is inaccessible.
 
 ## Open work to carry forward
 
-- Independent ability movement in Heroes Battlegrounds remains unverified. The product can select a recognized whole ability while its movement is restricted. Compare the free, list, flex and grid fixtures, and record the supported operation at each level. A visual sub-target and an effective input target have separate outcomes.
+- Independent ability movement and the requested six-finger layout in Heroes Battlegrounds remain unverified. The product can select a recognized whole ability while its movement is restricted. Compare the free, list, flex and grid fixtures, and record the supported operation at each level. A visual sub-target and an effective input target have separate outcomes. Start with the owned fixture and the [2 × 2 acceptance sequence](TESTING.md#complete-arrangement-workflow).
 - Verify short landscape, notches, orientation changes, keyboard avoidance, direct rotation and opacity, plus loss of focus or recreation during a gesture on a native host.
 - Establish native frame time and first-open cost after Axium integration. Re-run idle and reopen checks and confirm ownership cleanup when panels, dialogs and motion are replaced.
 

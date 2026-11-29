@@ -62,7 +62,10 @@ function Roblox.new(width, height)
     local mt = {}
     function mt:__index(key)
         if methods[key] then return methods[key] end
-        if key == "AbsoluteSize" then return absSize(self) end
+        if key == "AbsoluteSize" then
+            local layout = mock.layoutOf and mock.layoutOf(self)
+            return layout and vec(layout.w, layout.h) or absSize(self)
+        end
         if key == "AbsoluteContentSize" and self.ClassName == "UIListLayout" then
             local width, height, count = 0, 0, 0
             for _, child in ipairs(self.Parent:GetChildren()) do
@@ -74,6 +77,8 @@ function Roblox.new(width, height)
             return vec(width, height + math.max(0, count - 1) * self.Padding.Offset)
         end
         if key == "AbsolutePosition" then
+            local layout = mock.layoutOf and mock.layoutOf(self)
+            if layout then return vec(layout.x, layout.y) end
             if self.ClassName == "ScreenGui" then return screenOrigin end
             if self.ClassName == "PlayerGui" then return vec() end
             local parentSize = self.Parent and self.Parent.AbsoluteSize or view

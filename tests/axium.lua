@@ -13,7 +13,7 @@ local act = 0
 local panel = ax:panel(parent, {props = {Size = UDim2.fromScale(1, 1)}})
 local button, buttonState = ax:button(panel, {text = "Save", icon = "save", variant = "primary",
     onActivated = function() act = act + 1 end})
-check(Axium.VERSION == "0.1.0" and button.BackgroundColor3 == accent and button.AbsoluteSize.Y == 44,
+check(Axium.VERSION == "0.2.0" and button.BackgroundColor3 == accent and button.AbsoluteSize.Y == 44,
     "custom theme applies to a native touch-size control")
 check(Axium.Theme.colors.cyan ~= accent and buttonState.icon and not buttonState.icon.Active,
     "theme overrides are isolated and Lucide decorations are passive")
@@ -56,6 +56,20 @@ local segment = ax:segments(panel, {items = {{key = "base", label = "Base"}, {ke
 segment.buttons.tools.object.Activated:Fire()
 check(selection == "tools" and segment.selection == "tools" and segment.buttons.tools.selected,
     "segments update selection and expose one action")
+local spacing, acceptSteps = nil, true
+local stepper = ax:stepper(panel, {label = "Gap", value = 8, step = 2, minimum = 6, maximum = 10,
+    format = function(value) return value .. " px" end,
+    canChange = function() return acceptSteps end, onChanged = function(value) spacing = value end})
+stepper.increase.object.Activated:Fire()
+check(spacing == 10 and stepper.display.Text == "10 px" and not stepper.increase.enabled
+    and stepper.decrease.object.AbsoluteSize.X == 44, "stepper changes through a labeled touch-size control and clamps at its bound")
+acceptSteps = false
+stepper.decrease.object.Activated:Fire()
+check(stepper.value == 10, "a host can prevent another step while committing its edit")
+stepper:setValue(0)
+check(stepper.value == 6 and spacing == 10 and not stepper.decrease.enabled, "a controlled value clamps without issuing a duplicate host callback")
+stepper:destroy()
+check(stepper.object.Destroyed, "stepper destruction releases its surface and resources")
 local confirmed = false
 local dialog = ax:dialog(parent, {title = "Confirm", text = "Sample action",
     onConfirm = function() confirmed = true end})

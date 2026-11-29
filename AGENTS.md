@@ -8,6 +8,7 @@ Heavenly Axis is an Android-first Roblox HUD editor for compatible PlayerGui obj
 - Keep Axium components and motion independent of the editor, the live HUD, and persistence. The editor owns selection, operation eligibility, gesture transactions, and saved data.
 - Use documented Roblox client APIs on accessible PlayerGui objects. Exercise changes in Studio fixtures and experiences you own or have permission to modify. Treat inaccessible or layout-owned operations as compatibility limits. Preserve the host layout, scripts and input behavior.
 - Preserve the V3 configuration contract, exact identity matching, existing checkpoints and recovery. New format behavior needs validation, backward-read coverage and an explicit decision about downgrade compatibility.
+- Keep arrangement previews read-only. Arrange complete controls atomically. For a layout-managed bar, require explicit selection of the owner and verify the resulting membership and bounds before committing the layout change.
 
 ## UI and performance
 

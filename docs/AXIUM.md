@@ -1,4 +1,4 @@
-# Axium 0.1.0
+# Axium 0.2.0
 
 Axium builds themed native Roblox controls. Heavenly Axis uses it for editor presentation, dialogs, passive feedback, and tutorial chrome. The library takes a parent, services, state, and callbacks. A host can use it without creating the editor or loading a HUD, profile, or history.
 
@@ -13,16 +13,16 @@ python3 tools/build.py --check --axium work/Axium.lua
 python3 tools/build.py --check --showcase work/AxiumShowcase.client.lua
 ```
 
-For another project, paste the first file into a ModuleScript named `Axium`. For the showcase, paste the second file into a LocalScript under `StarterPlayerScripts` in an owned test place and press Play. The demo includes controls and theme tabs, a draggable panel, slider and scroll arbitration, a toggle, fields, disclosure, a mode menu, a dialog, feedback, and disabled states. Use Studio Device Simulator in short landscape and portrait, then test mouse input on desktop.
+For another project, paste the first file into a ModuleScript named `Axium`. For the showcase, paste the second file into a LocalScript under `StarterPlayerScripts` in an owned test place and press Play. The demo includes controls and theme tabs, a draggable panel, slider and scroll arbitration, a toggle, fields, disclosure, a mode menu, a stepper, a dialog, feedback, and disabled states. Use Studio Device Simulator in short landscape and portrait, then test mouse input on desktop.
 
-[Source-derived showcase preview](axium-showcase.png)
+[Source-derived showcase preview](axium-showcase-v0.2.png)
 
 The main build embeds Axium with Heavenly Axis in the existing single-script release. The showcase is built from a distinct entry point and excluded from the production script. Both library and showcase generation use the same deterministic module packager.
 
 ## A panel with one action
 
 ```lua
-local Axium = require(script.Parent.Axium)
+local Axium = require(script.Parent:WaitForChild("Axium"))
 local ax = Axium.new({
     services = {
         GuiService = game:GetService("GuiService"),
@@ -35,7 +35,7 @@ local panel = ax:panel(script.Parent, {
     outline = true,
     props = {Size = UDim2.fromOffset(256, 112)},
 })
-local button, state = ax:button(panel, {
+ax:button(panel, {
     text = "Save layout",
     icon = "save",
     variant = "primary",
@@ -45,10 +45,9 @@ local button, state = ax:button(panel, {
     end,
 })
 
-state:setEnabled(false)
--- When your view closes:
-ax:destroy()
-panel:Destroy()
+panel.Destroying:Connect(function()
+    ax:destroy()
+end)
 ```
 
 ## Components and ownership
@@ -60,6 +59,7 @@ panel:Destroy()
 | `ax:panel`, `ax:label` | Create surfaces and text. The caller or parent owns the resulting Roblox instances. |
 | `ax:button`, `ax:field`, `ax:toggle` | Create interactive components with state controllers and owned subscriptions. Buttons keep meaningful text with an optional icon. |
 | `ax:slider`, `ax:segments` | Compose a controlled slider and selection strip. The slider returns its hit target, track, fill, thumb, and coordinate-to-fraction helper. |
+| `ax:stepper` | Create a labeled numeric control with touch-size buttons, a bounded value, formatting and one change callback. Use `setValue(value)` for host synchronization and `canChange` to pause input during an edit. |
 | `ax:dialog`, `Axium.Toast.new` | Display modal or passive feedback. Set callbacks and close or destroy the controller when its owning view ends. |
 | `Axium.Icon.mount`, `Axium.Icon.setColor` | Draw a pinned Lucide glyph from local native geometry. A missing optional glyph leaves the action label available. |
 | `Axium.Layout`, `Axium.Scope` | Compute clamped bounds and slider fractions. Own resources and release them in reverse construction order. |

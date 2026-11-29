@@ -1,6 +1,7 @@
 -- Heavenly Axis V3. Original project by Syshi; V2 inspired by Danechka.
 local Util = require("Util")
 local Geometry = require("Geometry")
+local Arrangement = require("Arrangement")
 local Coordinates = require("Coordinates")
 local Config = require("Config")
 local Identity = require("Identity")
@@ -14,7 +15,7 @@ local Transform = require("Transform")
 
 local App = {}
 App.__index = App
-App.VERSION = "3.6.0"
+App.VERSION = "3.7.0"
 local defaults = {
     grid = true, snapping = false, gridSize = 24, snapThreshold = 6,
     multiSelect = false, boxSelect = false, aspectLock = true,
@@ -191,6 +192,9 @@ function App:_watchViewport()
     local function resize()
         if not self.alive then return end
         if self.input then self.input:cancel() else self:cancelGesture() end
+        if self.finishingGesture and self.finishingGesture.label == "Arrange controls" then
+            self.transform:cancelTransaction()
+        end
         local w, h = viewport(self.services)
         local orientation = w >= h and "landscape" or "portrait"
         if orientation ~= self.context.orientation then
@@ -629,14 +633,32 @@ function App:layerDetails(key)
     local record = self.discovery:get(key)
     if not record then return nil end
     local descriptor = record.descriptor
+    local report = self.discovery.controlDiagnostic and self.discovery:controlDiagnostic(key)
     local path = {}
     for _, segment in ipairs(descriptor.path) do path[#path + 1] = segment.name end
     local flags = self:layerState(key)
     local lines = {"Name · " .. (record.displayName or path[#path]), "Class · " .. descriptor.class,
+        "Instance · " .. (report and report.rawName or path[#path]),
         "Path · " .. table.concat(path, " / "), "Visibility · " .. (record.visibility or (record.visible and "visible" or "hidden")),
         "Ignored · " .. (flags.ignored and "yes" or "no"), "Locked · " .. (flags.locked and "yes" or "no")}
-    if record.layoutController then lines[#lines + 1] = "Layout · " .. tostring(record.layoutController.ClassName) end
+    local function addRect(label, rect)
+        if Geometry.valid(rect) then
+            lines[#lines + 1] = string.format("%s · (%.0f, %.0f) %.0f × %.0f", label, rect.x, rect.y, rect.w, rect.h)
+        end
+    end
+    addRect("Current bounds", report and report.rect or Coordinates.rect(record.object))
+    if report and report.layout then
+        local layout = report.layout
+        lines[#lines + 1] = "Layout · " .. layout.class .. " / " .. layout.name
+        local settings = {}
+        for property, value in pairs(layout.properties or {}) do
+            settings[#settings + 1] = property .. "=" .. tostring(value)
+        end
+        table.sort(settings)
+        if #settings > 0 then lines[#lines + 1] = "Layout settings · " .. table.concat(settings, ", ") end
+    elseif record.layoutController then lines[#lines + 1] = "Layout · " .. tostring(record.layoutController.ClassName) end
     local scope = self:selectionScopes(key)
+    if report and report.scope then lines[#lines + 1] = "Scope · " .. report.scope end
     if scope and scope.whole and scope.whole ~= record then
         lines[#lines + 1] = "Whole control · " .. (scope.whole.displayName or scope.whole.object.Name)
     end
@@ -648,34 +670,31 @@ function App:layerDetails(key)
         if route and route.visual then lines[#lines + 1] = "Independent artwork · " .. (route.visual.displayName or route.visual.object.Name)
         elseif route and route.visualReason then lines[#lines + 1] = "Independent artwork · " .. route.visualReason end
     end
-    local ok, children = pcall(function() return record.object:GetChildren() end)
-    if ok then
-        local constraints = {}
-        for _, child in ipairs(children) do
-            if child.ClassName == "UISizeConstraint" or child.ClassName == "UIAspectRatioConstraint" or child.ClassName == "UIScale" then
-                constraints[#constraints + 1] = child.ClassName
-            end
-        end
-        if #constraints > 0 then lines[#lines + 1] = "Modifiers · " .. table.concat(constraints, ", ") end
-    end
+    if report and #(report.modifiers or {}) > 0 then lines[#lines + 1] = "Modifiers · " .. table.concat(report.modifiers, ", ") end
+    lines[#lines + 1] = "Rendered appearance · Unverified"
     lines[#lines + 1] = "Gameplay touch region · Unverified"
     for _, pair in ipairs({{"move", "Move"}, {"resize", "Resize"}, {"rotation", "Rotate"},
         {"opacity", "Opacity"}, {"opacityContents", "Contents opacity"}, {"transparency", "Background transparency"}}) do
         local capability = self:capability(key, pair[1])
         lines[#lines + 1] = pair[2] .. " · " .. (capability.supported and "Supported" or (capability.reason or "Unavailable"))
     end
+    if #self.selection == 1 and self.selection[1] == key then
+        local arrangement = self:arrangeInfo()
+        lines[#lines + 1] = "Arrange · " .. (arrangement.supported and "Selected bar supports arrangement" or arrangement.reason or "Unavailable")
+    end
     local groups = self:groupMembers(key)
     if #groups > 0 then lines[#lines + 1] = "Groups · " .. table.concat(groups, ", ") end
     local failure = record.lastFailure
     if type(failure) == "table" then
         if failure.reason then lines[#lines + 1] = "Last adjustment · " .. tostring(failure.reason) end
-        for _, property in ipairs({"requested", "actual"}) do
-            local rect = failure[property]
-            if Geometry.valid(rect) then
-                lines[#lines + 1] = string.format("%s · (%.0f, %.0f) %.0f × %.0f", property, rect.x, rect.y, rect.w, rect.h)
-            end
-        end
-    elseif type(failure) == "string" then lines[#lines + 1] = "Last adjustment · " .. failure end
+        addRect("requested", failure.requested)
+        addRect("actual", failure.actual)
+    elseif type(failure) == "string" then lines[#lines + 1] = "Last adjustment · " .. failure
+    elseif record.lastGeometry then
+        lines[#lines + 1] = "Last adjustment · Bounds verified"
+        addRect("requested", record.lastGeometry.requested)
+        addRect("actual", record.lastGeometry.actual)
+    end
     return table.concat(lines, "\n")
 end
 
@@ -789,7 +808,7 @@ function App:_afterInteraction(ok, reason)
     end
     if pendingDone and self.editing then self:Done() end
 end
-function App:endGesture()
+function App:endGesture(onComplete)
     if not self.gesture then return false end
     local gesture = self.gesture
     self.gesture = nil
@@ -798,10 +817,11 @@ function App:endGesture()
         if self.finishingGesture ~= gesture then return end
         self.finishingGesture = nil
         if not self.alive then return end
+        local recorded
         if ok then
             local after = self:getState()
             self.layout = after.layout
-            local recorded = self.history:push(gesture.before, after, gesture.label)
+            recorded = self.history:push(gesture.before, after, gesture.label)
             if (gesture.skipped or 0) > 0 then
                 self:status(tostring(gesture.skipped) .. " unavailable or incompatible elements skipped.",
                     {kind = "warning", title = "Partial adjustment"})
@@ -819,6 +839,7 @@ function App:endGesture()
             self:status(reason or "The previous layout was restored.", {kind = "error", title = "Adjustment rolled back"})
         end
         self:_afterInteraction(ok, reason)
+        if onComplete then onComplete(ok, reason, recorded) end
     end
     if not self.transform.endTransaction or self.transform:endTransaction(complete) ~= true then complete(true) end
     return true
@@ -1118,6 +1139,155 @@ end
 function App:distribute(axis)
     self:_rectAction("Distribute " .. tostring(axis), "groupMove", function(rects) return Geometry.distribute(rects, axis) end)
 end
+
+function App:_arrangeTarget()
+    if self.previewState then return nil, "Apply or cancel the profile preview first." end
+    if self.profiles.suspended then return nil, "Resume the profile before arranging controls." end
+    local count = #self.selection
+    if count == 1 then
+        local key = self.selection[1]
+        local record = self.discovery:get(key)
+        if not record then return nil, "Select a control or its containing bar." end
+        local layout, reason = self.transform:managedArrangement(key)
+        if layout then
+            local capability = self:capability(key, "reset")
+            if capability.locked then return nil, capability.reason end
+            layout.kind, layout.supported, layout.ownerKey, layout.owner = "managed", true, key, record.object
+            layout.scope = layout.scope or record.displayName or record.object.Name
+            layout.count = layout.count or #(layout.keys or {})
+            return layout
+        end
+        if record.layoutController then
+            local owner = self.discovery.byObject and self.discovery.byObject[record.layoutController.Parent]
+            local ownerKey = owner and owner.key or record.parentKey
+            if ownerKey then
+                local capability = self:capability(ownerKey, "reset")
+                if capability.locked then return nil, capability.reason end
+                local existing, restriction = self.transform:managedArrangement(ownerKey)
+                if existing then return nil, "This bar sets the ability's position. Select the entire bar to arrange its controls.", ownerKey end
+                return nil, "The bar sets this control's position. " .. (restriction or "The bar has no supported Arrange modes.")
+            end
+        end
+        return nil, reason or "Select two or more complete controls to arrange them."
+    end
+    if count < 2 then return nil, "Select two or more complete controls, or one compatible bar." end
+    local records, reason = self.discovery:arrangementRoots(self.selection)
+    if not records then return nil, reason end
+    local keys, objects, rects, canSize = {}, {}, {}, true
+    for index, record in ipairs(records) do
+        local key = record.key
+        local move = self:capability(key, "groupMove")
+        if not move.supported then return nil, move.reason end
+        local rect = Coordinates.rect(record.object)
+        if not Geometry.valid(rect) then return nil, "A control's bounds are unavailable. Select it again." end
+        keys[index], objects[index], rects[index] = key, record.object, rect
+        canSize = canSize and self:capability(key, "groupResize").supported
+    end
+    local w, h = viewport(self.services)
+    return {supported = true, kind = "free", scope = "Selected complete controls", count = #keys,
+        keys = keys, objects = objects, sourceRects = rects, area = Coordinates.safeRect(self.services.GuiService, w, h),
+        modes = {"row", "column", "grid"}, columns = 2, gapX = 8, gapY = 8, canSize = canSize}
+end
+
+function App:arrangeInfo()
+    local target, reason, barKey = self:_arrangeTarget()
+    return target or {supported = false, count = #self.selection, reason = reason, barKey = barKey}
+end
+
+function App:previewArrange(options)
+    if options ~= nil and type(options) ~= "table" then return nil, "Choose an arrangement first." end
+    local target, reason = self:_arrangeTarget()
+    if not target then return nil, reason end
+    options = options or {}
+    local plan
+    if target.kind == "managed" then
+        plan, reason = self.transform:managedArrangement(target.ownerKey, options)
+        if plan then
+            local w, h = viewport(self.services)
+            local visible = Coordinates.safeRect(self.services.GuiService, w, h)
+            local parent = target.owner.Parent
+            while parent and parent ~= self.playerGui and visible do
+                if parent:IsA("GuiObject") and (parent.ClipsDescendants or parent:IsA("CanvasGroup") or parent:IsA("ScrollingFrame")) then
+                    visible = Coordinates.intersection(visible, Coordinates.rect(parent))
+                end
+                parent = parent.Parent
+            end
+            for _, rect in ipairs(plan.rects) do
+                local clipped = Coordinates.intersection(rect, visible)
+                if not clipped or clipped.w + .01 < rect.w or clipped.h + .01 < rect.h then
+                    return nil, "Some cells would be offscreen or clipped. Move the bar or reduce the cell size and spacing."
+                end
+            end
+        end
+    else
+        if options.equalSize == true and not target.canSize then return nil, "Keep original sizes for this selection." end
+        plan, reason = Arrangement.plan(target.sourceRects, options, target.area)
+        if plan then
+            for index, rect in ipairs(plan.rects) do
+                local parent = target.objects[index].Parent
+                while parent and parent ~= self.playerGui do
+                    if parent:IsA("GuiObject") and (parent.ClipsDescendants or parent:IsA("CanvasGroup")) then
+                        local clip = Coordinates.rect(parent)
+                        local visible = clip and Coordinates.intersection(rect, clip)
+                        if not visible or visible.w + .01 < rect.w or visible.h + .01 < rect.h then
+                            return nil, "The arrangement would clip a control. Reduce the spacing or move the container first."
+                        end
+                    end
+                    parent = parent.Parent
+                end
+            end
+        end
+    end
+    if not plan then return nil, reason end
+    plan.kind, plan.scope, plan.count = target.kind, target.scope, target.count
+    plan.target = target
+    return plan
+end
+
+local function sameArrangement(before, current)
+    if not before or not before.target or before.kind ~= current.kind or before.count ~= current.count
+        or before.columns ~= current.columns or before.rows ~= current.rows or not Util.equal(before.rects, current.rects) then return false end
+    local previous, target = before.target, current.target
+    if current.kind == "managed" then
+        return previous.owner == target.owner and previous.ownerKey == target.ownerKey
+            and previous.controller == target.controller and Util.equal(previous.keys, target.keys)
+            and Util.equal(previous.rects, target.rects)
+    end
+    if not Util.equal(previous.keys, target.keys) or not Util.equal(previous.sourceRects, target.sourceRects) then return false end
+    for index, object in ipairs(previous.objects) do if object ~= target.objects[index] then return false end end
+    return true
+end
+
+function App:applyArrange(options, onComplete, preview)
+    if self.resettingLayout or self.finishingGesture or self.gesture or self.saving then
+        return false, "Finish the current edit before arranging controls."
+    end
+    local plan, reason = self:previewArrange(options)
+    if not plan then return false, reason end
+    if preview and not sameArrangement(preview, plan) then return false, "The selection or layout changed. Review the refreshed preview." end
+    if not self:beginGesture("Arrange controls") then return false, "The editor is busy. Try again in a moment." end
+    local applied
+    if plan.kind == "managed" then
+        applied, reason = self.transform:setManagedArrangement(plan.target.ownerKey, options)
+    else
+        local operation = options and options.equalSize == true and "groupResize" or "groupMove"
+        applied, reason = self.transform:setRects(plan.target.keys, plan.rects, operation)
+    end
+    if not applied or applied == 0 then
+        self:cancelGesture()
+        return false, reason or "The arrangement could not be applied."
+    end
+    return self:endGesture(function(ok, failure, recorded)
+        if ok and recorded then
+            self:status(string.format("%d controls in %d × %d. Save to keep this layout.", plan.count, plan.columns, plan.rows),
+                {kind = "success", title = "Controls arranged"})
+        elseif ok then
+            self:status("The controls already match this arrangement.", {title = "Layout unchanged"})
+        end
+        if onComplete then onComplete(ok, failure) end
+    end)
+end
+
 function App:reset()
     if #self.selection == 0 then return self:status("Select elements to reset to their original properties.") end
     local keys = {}
@@ -1751,6 +1921,7 @@ function App:remap(oldKey, newKey)
     if self.gesture or self.finishingGesture or self.saving then return end
     local old, target = self.layout[oldKey], self.discovery:get(newKey)
     if not old or not target then return self:status("Select an unmatched entry and an accessible replacement first.") end
+    if old.arrangement then return self:status("A bar preset belongs to its original controls. Use Arrange on the replacement bar.") end
     if not self:capability(newKey, "move").supported or not self:capability(newKey, "resize").supported then
         return self:status("Choose an unlocked replacement that can move and resize independently.")
     end

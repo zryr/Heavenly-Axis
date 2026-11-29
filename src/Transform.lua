@@ -4,6 +4,7 @@ local Discovery = require("Discovery")
 local Coordinates = require("Coordinates")
 local Geometry = require("Geometry")
 local TransformOpacity = require("TransformOpacity")
+local TransformArrangement = require("TransformArrangement")
 
 local Transform = {}
 Transform.__index = Transform
@@ -209,6 +210,7 @@ function Transform.new(discovery, log)
         local entry = self.tracked[key]
         return entry and entry.transparency
     end)
+    self.arrangement = TransformArrangement.new(discovery)
     return self
 end
 
@@ -289,6 +291,37 @@ local function portableEntry(record, before, previous)
     return entry
 end
 
+function Transform:managedArrangement(key, options)
+    if self.safe then return nil, "Safe Mode restores the original layout." end
+    local model, reason = self.arrangement:inspect(self.discovery:get(key), options)
+    return model, reason
+end
+
+function Transform:_prepareArrangement(operation, spec, previous, authored)
+    if not spec and not previous then return true end
+    local change, reason = self.arrangement:prepare(operation.record, spec, authored)
+    if reason or (spec and not change) then return false, reason end
+    operation.arrangement = change
+    return true
+end
+
+function Transform:setManagedArrangement(key, spec)
+    if self.safe or not self.transaction then return false, "Open an arrangement edit first." end
+    local record = self.discovery:get(key)
+    local before = record and Discovery.serialize(record.object)
+    if not before then return false, "This bar is unavailable." end
+    local operation = self:_operation(record, before, {})
+    local ready, reason = self:_prepareArrangement(operation, spec or {mode = "grid"}, nil, true)
+    if not ready then return false, reason end
+    operation.portable = portableEntry(record, before, operation.previousTracked)
+    if Util.equal(operation.portable.arrangement, operation.arrangement.spec)
+        and not self.arrangement:observe(operation.arrangement) then return true end
+    operation.portable.arrangement, operation.forcePortable = operation.arrangement.spec, true
+    local ok, failure = self:_writeBatch({operation})
+    if ok then self:_recordUpdates({operation}) end
+    return ok, failure
+end
+
 function Transform:_rollback(operations)
     local rollbacks, restored = {}, true
     for index = #operations, 1, -1 do
@@ -303,6 +336,7 @@ function Transform:_rollback(operations)
             self.log("Original properties could not be restored for " .. tostring(object.Name))
         end
         if operation.appearance and not self.opacity:rollback(operation.appearance) then restored = false end
+        if operation.arrangement and not self.arrangement:rollback(operation.arrangement) then restored = false end
         self.tracked[record.key] = operation.previousTracked
         self.receipts[object] = operation.previousReceipt
         if operation.setApproval and self.discovery.approved[record.key] ~= operation.previousApproval then
@@ -320,6 +354,7 @@ function Transform:_store(operation)
     self.tracked[record.key] = not operation.removeTracked and portable or nil
     self.receipts[record.object] = operation.receipt or portable
     if operation.appearance then self.opacity:commit(operation.appearance) end
+    if operation.arrangement then self.arrangement:commit(operation.arrangement) end
     if operation.setApproval then
         self.discovery.approved[record.key] = operation.setApproval == "grant" and true or nil
         self.discovery:_classify(record)
@@ -342,6 +377,18 @@ function Transform:_writeBatch(operations, deferStore)
         end
     end
     for _, operation in ipairs(operations) do
+        if operation.arrangement then
+            local ok, written = pcall(self.arrangement.write, self.arrangement, operation.arrangement)
+            if not ok or not written then
+                local reason = "The game rejected the arrangement properties."
+                self.arrangement:markFailed(operation.arrangement, reason)
+                self:_failed(operation.record, reason, {})
+                local _, restored = self:_rollback(operations)
+                return false, reason .. (restored and " The original settings were restored." or " Some original settings could not be restored.")
+            end
+        end
+    end
+    for _, operation in ipairs(operations) do
         if operation.appearance then
             local ok, problem = pcall(self.opacity.write, self.opacity, operation.appearance)
             if not ok then
@@ -361,7 +408,13 @@ end
 
 function Transform:_observation(operation)
     local object, reference = operation.record.object, operation.reference
-    if not object.Parent then return "An element disappeared during editing.", {}, "environment" end
+    if not object.Parent or (self.discovery._attached and not self.discovery:_attached(operation.record)) then
+        return "An element disappeared during editing.", {}, "environment"
+    end
+    if operation.arrangement then
+        local reason, kind = self.arrangement:observe(operation.arrangement)
+        if reason then return reason, {}, kind end
+    end
     local observed = Discovery.serialize(object)
     if not observed then return "The resulting GUI properties could not be read.", {}, "environment" end
     local appearance = operation.appearanceExpected or operation.appearance
@@ -428,7 +481,9 @@ function Transform:_finish(job, cancellation, early)
                 reason = reason or problem
                 onlyGeometry = onlyGeometry and kind == "geometry"
                 failures[#failures + 1] = {record = operation.record, problem = problem, fields = fields, kind = kind,
-                    requested = operation.expectedRect, actual = actual}
+                    requested = operation.expectedRect or (operation.arrangement and operation.arrangement.requested),
+                    actual = actual or (operation.arrangement and operation.arrangement.actual),
+                    arrangement = operation.arrangement, checksRect = operation.expectedRect ~= nil}
             end
         end
     end
@@ -439,6 +494,9 @@ function Transform:_finish(job, cancellation, early)
     if self.interactivePending == job then self.interactivePending = nil end
     for _, failure in ipairs(failures) do
         if failure.record.object.Parent and failure.kind ~= "environment" then
+            if failure.arrangement and (failure.kind == "arrangement" or (failure.kind == "geometry" and not failure.checksRect)) then
+                self.arrangement:markFailed(failure.arrangement, failure.problem)
+            end
             self:_failed(failure.record, failure.problem, failure.fields, failure.kind == "overwrite", failure.kind == "geometry",
                 failure.requested, failure.actual)
         end
@@ -456,8 +514,18 @@ function Transform:_finish(job, cancellation, early)
         end
         if not restored then reason = reason .. " Some original properties could not be restored." end
         if not cancellation then self.log(reason) end
-    elseif job.replay then
-        for _, operation in ipairs(job.operations) do self:_store(operation) end
+    else
+        for _, operation in ipairs(job.operations) do
+            if job.replay then self:_store(operation) end
+            if operation.expectedRect then
+                operation.record.lastGeometry = {requested = operation.expectedRect, actual = Coordinates.rect(operation.record.object)}
+                operation.record.lastFailure = nil
+            elseif operation.arrangement then
+                local change = operation.arrangement
+                operation.record.lastGeometry = change.requested and {requested = change.requested, actual = change.actual} or nil
+                operation.record.lastFailure = nil
+            end
+        end
     end
     if job.callback then
         local ok, problem = pcall(job.callback, not reason, reason, rollbacks)
@@ -530,6 +598,7 @@ function Transform:_recordUpdates(operations)
             initial.after, initial.expectedRect, initial.verify = operation.after, operation.expectedRect, operation.verify
             initial.portable, initial.checkSize, initial.forcePortable = operation.portable, operation.checkSize, operation.forcePortable
             initial.appearance = self.opacity:merge(initial.appearance, operation.appearance)
+            initial.arrangement = operation.arrangement or initial.arrangement
         end
     end
 end
@@ -542,7 +611,7 @@ function Transform:endTransaction(callback)
     for _, operation in ipairs(transaction.operations) do
         local meaningfulOpacity = self.opacity:changed(operation.appearance)
             or (operation.forcePortable and not Util.equal(operation.previousTracked, operation.portable))
-        if not meaningfulOpacity and matchesProperties(operation.before, operation.after)
+        if not operation.arrangement and not meaningfulOpacity and matchesProperties(operation.before, operation.after)
             and (not operation.previousTracked or Util.equal(operation.previousTracked, operation.portable or operation.after))
             and matchesProperties(Discovery.serialize(operation.record.object), operation.after) then
             local record = operation.record
@@ -915,7 +984,11 @@ function Transform:apply(layout, options)
                         if self.opacity:hasScope(record.key) or original.transparency then
                             operation.appearance = self.opacity:prepare({{record = record, legacy = false}})
                         end
-                        if not self:_writeBatch({operation}) then self.log("Original properties could not be restored for " .. tostring(record.object.Name)) end
+                        local ready = self:_prepareArrangement(operation, nil, entry.arrangement)
+                        if not ready or not self:_writeBatch({operation}) then
+                            skipped = skipped + 1
+                            self.log("Original properties could not be restored for " .. tostring(record.object.Name))
+                        end
                     end
                 else self.opacity:forget(key) end
             end
@@ -924,7 +997,8 @@ function Transform:apply(layout, options)
     end
     for key, entry in pairs(layout) do
         local record = self:_record(key, entry)
-        if options.onlyNew and record and Util.equal(self.receipts[record.object], entry) then
+        if options.onlyNew and record and Util.equal(self.receipts[record.object], entry)
+            and (not entry.arrangement or not self.arrangement:needsCheck(record, entry.arrangement)) then
             -- The same request already ran for this instance.
             if entry.opacity then pending[#pending + 1] = {record = record, entry = entry, appearanceOnly = true} end
         elseif not validEntry(entry) then
@@ -970,10 +1044,22 @@ function Transform:apply(layout, options)
         reason = reason or appearanceError
         if reason then skipped = skipped + 1; self.log("Skipped part of " .. tostring(object.Name) .. ": " .. reason) end
         local changedAppearance = appearance and (#appearance.writes > 0 or self.opacity:changed(appearance))
-        if before and ((not reason and not item.appearanceOnly) or not matchesProperties(before, after) or changedAppearance) then
+        if before and ((not reason and not item.appearanceOnly) or not matchesProperties(before, after) or changedAppearance
+            or (not item.appearanceOnly and (entry.arrangement or (self.tracked[record.key] or {}).arrangement))) then
             local operation = self:_operation(record, before, after)
             operation.receipt, operation.checkSize, operation.portable = Util.copy(entry), checkSize, portable
             operation.appearance = appearance
+            if not item.appearanceOnly then
+                local prior = operation.previousTracked and operation.previousTracked.arrangement
+                local ready, arrangementError = self:_prepareArrangement(operation, entry.arrangement, prior)
+                if not ready then
+                    skipped = skipped + 1
+                    self.log("Skipped arrangement for " .. tostring(object.Name) .. ": " .. (arrangementError or "Layout unavailable"))
+                    -- If a managed roster changed, release the old controller edit.
+                    -- Keep the saved request available for exact recreation later.
+                    self:_prepareArrangement(operation, nil, prior)
+                end
+            end
             if entry.experimental == false then operation.setApproval = "revoke"
             elseif options.experimental and entry.experimental == true then operation.setApproval = "grant" end
             local ok, message = self:_writeBatch({operation})
@@ -1033,6 +1119,12 @@ function Transform:applyHistory(previous, desired, callback)
             operation.portable = portable
             operation.removeTracked = entry == nil
             operation.checkSize = raw.size ~= nil and not Util.equal(raw.size, record.baseline.size)
+            local desiredArrangement = entry and entry.arrangement
+            local previousArrangement = previous[key] and previous[key].arrangement
+            if not Util.equal(desiredArrangement, previousArrangement) then
+                local ready, reason = self:_prepareArrangement(operation, desiredArrangement, previousArrangement)
+                if not ready then callback(false, reason or "The managed layout is unavailable.", skipped); return true end
+            end
             if (entry and entry.experimental == true) ~= (previous[key] and previous[key].experimental == true) then
                 operation.setApproval = entry and entry.experimental == true and "grant" or "revoke"
             end
@@ -1082,11 +1174,12 @@ function Transform:_editProperties(keys, createEntry, capability, rootOnly)
             if previous then self:_finish(previous) end
             local before = Discovery.serialize(object)
             if before then
-                local after, portable, appearance = createEntry(record, before)
+                local after, portable, appearance, restoreArrangement = createEntry(record, before)
                 if after and validEntry(portable or after) then
                     local operation = self:_operation(record, before, after)
                     operation.portable, operation.appearanceEdit = portable, appearance
-                    operations[#operations + 1] = operation
+                    if self:_prepareArrangement(operation, nil, restoreArrangement) then operations[#operations + 1] = operation
+                    else failed = failed + 1 end
                 else failed = failed + 1 end
             else failed = failed + 1 end
         else failed = failed + 1 end
@@ -1154,6 +1247,10 @@ function Transform:canResetEntry(key, entry)
     if not before then return false, "The original properties are unavailable." end
     self.discovery:_classify(record)
     local _, _, problem = self:_savedFields(record, before, nil, entry, {delta = true, replace = true})
+    if not problem and entry.arrangement then
+        local _, reason = self.arrangement:prepare(record)
+        problem = reason
+    end
     return problem == nil, problem
 end
 
@@ -1185,12 +1282,12 @@ function Transform:restore(keys)
             end
         end
         if record.experimental then portable.experimental = record.experimentalApproved == true end
-        portable.opacity = nil
+        portable.opacity, portable.arrangement = nil, nil
         local appearance
         if self.opacity:hasScope(record.key) or after.transparency ~= nil then
             appearance = {record = record, legacy = portable.transparency or false}
         end
-        return after, portable, appearance
+        return after, portable, appearance, previous and previous.arrangement
     end, false)
     if failed > 0 then self.log(tostring(failed) .. " original elements unavailable during restoration") end
     return restored, failed
